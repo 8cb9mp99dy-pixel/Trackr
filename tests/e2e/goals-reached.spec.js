@@ -91,3 +91,34 @@ test('the bank page folds finished pockets away and brings them back', async ({ 
   expect(await page.evaluate(() => pocketsFinishedHtml(accountById('acc_demo1')))).not.toMatch(/1,000/);
   expect(errors).toEqual([]);
 });
+
+test('a reached goal leaves the Income plan, Action required says so, and reopening puts it back', async ({ page }) => {
+  const errors = await openApp(page);
+  await setUp(page, 1000);
+  await page.evaluate(() => {
+    const p = incomePlan();
+    p.steps = [{ id: 'ip_vat', label: 'VAT', pct: 21, setAside: true, onlyCat: 'inc_freelance', to: '' }, { id: 'ip_bike', label: 'Bike', pct: 20, setAside: false, onlyCat: '', to: 'pk:acc_demo1:pk_bike' }, { id: 'ip_hol', label: 'Holiday', pct: 30, setAside: false, onlyCat: '', to: 'pk:acc_demo1:pk_other' }];
+    save(); render();
+  });
+  await page.evaluate(() => { ui.goalsTab = 'goals'; goPage('goals'); openGoalView('goal_bike'); });
+  await page.getByRole('button', { name: 'Mark as reached' }).click();
+  expect(await page.evaluate(() => incomePlan().steps.map(s => s.id))).toEqual(['ip_vat', 'ip_hol']);
+  // Action required tells you, and leads to the plan.
+  const att = await page.evaluate(() => actionItems().attention.filter(x => /^ip-paused:/.test(x.key)).map(x => x.name + ' | ' + x.detail));
+  expect(att.length).toBe(1);
+  expect(att[0]).toContain('Demo Bike (20 %)');
+  await page.evaluate(() => { closeModal(); goPage('income'); });
+  await expect(page.locator('.ip-paused')).toContainText('Demo Bike (20 %)');
+  expect(await page.evaluate(() => ui.ipDraft.parts.map(x => x.id))).toEqual(['ip_hol']);
+  await page.locator('.ip-paused').getByRole('button', { name: 'Got it' }).click();
+  await expect(page.locator('.ip-paused')).toHaveCount(0);
+  expect(await page.evaluate(() => actionItems().attention.filter(x => /^ip-paused:/.test(x.key)).length)).toBe(0);
+  // Not reached after all: the part comes back where it was.
+  await page.evaluate(() => unmarkGoalReached('goal_bike'));
+  expect(await page.evaluate(() => incomePlan().steps.map(s => [s.id, s.pct]))).toEqual([['ip_vat', 21], ['ip_bike', 20], ['ip_hol', 30]]);
+  expect(await page.evaluate(() => incomePlan().paused)).toEqual([]);
+  // Closing the pocket from the bank page does the same.
+  await page.evaluate(() => finishPocket('acc_demo1', 'pk_other'));
+  expect(await page.evaluate(() => incomePlan().steps.map(s => s.id))).toEqual(['ip_vat', 'ip_bike']);
+  expect(errors).toEqual([]);
+});

@@ -136,3 +136,30 @@ test('a VAT quarter: its days and the Dutch deadline', () => {
   assert.deepStrictEqual(vatQuarterRange(2026, 4), { key: '2026-Q4', from: '2026-10-01', to: '2026-12-31', deadline: '2027-01-31' });
   assert.deepStrictEqual(vatQuarterRange(2026, 1).to, '2026-03-31');
 });
+
+const { planFollowPockets } = require('../../allocation.js');
+test('a finished pocket leaves the plan, and comes back where it was when reopened', () => {
+  const p = { steps: [
+    { id: 'vat', label: 'VAT', pct: 21, setAside: true, to: 'pk:a:vat' },
+    { id: 'bike', label: 'Bike', pct: 20, to: 'pk:a:bike' },
+    { id: 'inv', label: 'Invest', pct: 30, to: 'brk:b' },
+  ] };
+  const st = { 'pk:a:vat': 'finished', 'pk:a:bike': 'finished' };
+  const state = r => st[r] || 'open';
+  assert.strictEqual(planFollowPockets(p, state, '2026-12-01'), true);
+  assert.deepStrictEqual(p.steps.map(s => s.id), ['vat', 'inv']); // VAT is never taken out
+  assert.deepStrictEqual(p.paused.map(x => [x.step.id, x.ref, x.idx, x.at, x.seen]), [['bike', 'pk:a:bike', 1, '2026-12-01', false]]);
+  assert.strictEqual(planFollowPockets(p, state, '2026-12-02'), false); // nothing more to do
+  // The others took more meanwhile: it comes back with what's free.
+  p.steps[1].pct = 90;
+  st['pk:a:bike'] = 'open';
+  assert.strictEqual(planFollowPockets(p, state, '2026-12-03'), true);
+  assert.deepStrictEqual(p.steps.map(s => [s.id, s.pct]), [['vat', 21], ['bike', 10], ['inv', 90]]);
+  assert.deepStrictEqual(p.paused, []);
+  // A deleted pocket's part stays put aside; a plan with no paused list gets one.
+  st['pk:a:bike'] = 'finished';
+  planFollowPockets(p, state, '2026-12-04');
+  st['pk:a:bike'] = 'gone';
+  assert.strictEqual(planFollowPockets(p, state, '2026-12-05'), false);
+  assert.strictEqual(p.paused.length, 1);
+});

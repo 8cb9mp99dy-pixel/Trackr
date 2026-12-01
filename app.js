@@ -577,6 +577,9 @@ function defaultData() {
       vatModes: {}, vatRoundUp: true,
       // Your own split presets: [{ id, name, parts: [{ label, pct, to, color }] }].
       presets: [],
+      // Parts taken out because their pocket is finished (goal reached / closed), put back if it
+      // reopens: [{ step, ref, idx, at, seen }] (allocation.js planFollowPockets, 1 Dec 2026).
+      paused: [],
       // VAT first (freelance), then savings, then pockets, then money for the month. Empty "to" =
       // guessed from the name (VAT pocket, Trade Republic, a pocket, Revolut) until you choose.
       steps: [
@@ -1322,6 +1325,7 @@ async function save(opts) {
   if (!auto) data.updatedAt = new Date().toISOString();
   if (typeof balancesBeforeSave === 'function' && balancesBeforeSave(opts) === false) return;
   mirrorLinkedBrokerCash();
+  if (typeof ipFollowPockets === 'function') ipFollowPockets(); // a finished pocket leaves the Income plan
   recordHistorySnapshot();
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
   catch (e) { console.error('save failed', e); }

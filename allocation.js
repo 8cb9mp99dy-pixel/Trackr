@@ -103,7 +103,36 @@ function vatQuarterRange(year, q) {
   const dl = new Date(year, m2 + 1, 0);
   return { key: `${year}-Q${q}`, from: `${year}-${pad(m0)}-01`, to: `${year}-${pad(m2)}-${pad(last)}`, deadline: `${dl.getFullYear()}-${pad(dl.getMonth() + 1)}-${pad(dl.getDate())}` };
 }
-if (typeof module !== 'undefined' && module.exports) module.exports = { VAT_RATE, incomeSplit, vatSplit, largestRemainder, capPercents, goalImpact, vatQuarterRange };
+/* A pocket that is finished (its goal reached, or closed) gets no more money: a part of the plan
+   that goes to it leaves the plan (the user's rule, 1 Dec 2026), and its share stays in the
+   account until you choose another place. It is kept in plan.paused ({ step, ref, idx, at, seen })
+   so it comes back where it was if the pocket is reopened (its % lowered if the others now use it).
+   pocketState(ref) → 'open' | 'finished' | 'gone'. Changes the plan in place; true if it changed. */
+function planFollowPockets(plan, pocketState, day) {
+  if (!plan || !Array.isArray(plan.steps)) return false;
+  if (!Array.isArray(plan.paused)) plan.paused = [];
+  let changed = false;
+  for (let i = plan.steps.length - 1; i >= 0; i--) {
+    const s = plan.steps[i];
+    if (s.setAside || !/^pk:/.test(s.to || '') || pocketState(s.to) !== 'finished') continue;
+    plan.steps.splice(i, 1);
+    plan.paused = plan.paused.filter(x => !(x.step && x.step.id === s.id));
+    plan.paused.push({ step: s, ref: s.to, idx: i, at: day, seen: false });
+    changed = true;
+  }
+  plan.paused = plan.paused.filter(x => {
+    if (!x || !x.step || pocketState(x.ref) !== 'open') return true;
+    if (!plan.steps.some(s => s.id === x.step.id)) {
+      const used = plan.steps.filter(s => !s.setAside).reduce((a, s) => a + (+s.pct || 0), 0);
+      const step = Object.assign({}, x.step, { pct: Math.max(0, Math.min(+x.step.pct || 0, Math.round((100 - used) * 100) / 100)) });
+      plan.steps.splice(Math.min(Math.max(0, +x.idx || 0), plan.steps.length), 0, step);
+    }
+    changed = true;
+    return false;
+  });
+  return changed;
+}
+if (typeof module !== 'undefined' && module.exports) module.exports = { VAT_RATE, incomeSplit, vatSplit, largestRemainder, capPercents, goalImpact, vatQuarterRange, planFollowPockets };
 
 if (typeof window !== 'undefined') {
   /* KOR (VAT exemption): a setting, synced like the others. Only new splits follow it. */
@@ -121,6 +150,40 @@ if (typeof window !== 'undefined') {
     }
     return p;
   };
+
+  /* Called by save(): a part going to a finished pocket leaves the plan, and comes back if the
+     pocket is reopened (planFollowPockets). Action required says so until you've seen it. */
+  const pocketState = ref => { const pk = typeof pocketByRef === 'function' && pocketByRef(ref); return !pk ? 'gone' : pk.p.finishedAt ? 'finished' : 'open'; };
+  window.ipFollowPockets = function () {
+    const p = data.incomePlan;
+    if (!p || !planFollowPockets(p, pocketState, todayYmd())) return false;
+    ui.ipDraft = null; // the page starts again from the plan
+    return true;
+  };
+  const pausedNew = () => ((data.incomePlan || {}).paused || []).filter(x => x && !x.seen && pocketState(x.ref) === 'finished');
+  window.ipPausedSeen = function (redraw) {
+    let n = 0;
+    ((data.incomePlan || {}).paused || []).forEach(x => { if (x && !x.seen) { x.seen = true; n++; } });
+    if (n && redraw !== false) { save(); render(); }
+    return n;
+  };
+  const pausedText = x => { const pk = pocketByRef(x.ref); return `${pk ? `${pk.p.icon || ''} ${pk.p.name}`.trim() : ipPartName(x.step)} (${+x.step.pct || 0} %)`; };
+  window.ipPausedHtml = function () {
+    const list = pausedNew();
+    if (!list.length) return '';
+    return `<div class="card ip-card ip-paused" role="status"><div class="eyebrow" style="margin-bottom:6px;">Goal reached</div>
+      <div style="font-size:14px;line-height:1.45;">${list.map(x => escHtml(pausedText(x))).join(', ')} ${list.length === 1 ? 'is' : 'are'} finished, so ${list.length === 1 ? 'its part was' : 'their parts were'} taken out of your plan. That share stays in the account for now: give it to another place below.</div>
+      <div style="margin-top:10px;"><button class="btn small" onclick="ipPausedSeen()">Got it</button></div></div>`;
+  };
+  window.__attention.push(() => {
+    const list = pausedNew();
+    if (!list.length) return [];
+    const pct = list.reduce((a, x) => a + (+x.step.pct || 0), 0);
+    return [{ key: 'ip-paused:' + list.map(x => x.step.id).join(','), icon: `<span class="add-ic" style="width:30px;height:30px;">${ic('check', 16)}</span>`,
+      name: `Income plan: ${list.length === 1 ? 'a goal is' : list.length + ' goals are'} reached`,
+      detail: `${escHtml(list.map(pausedText).join(', '))} ${list.length === 1 ? 'no longer gets' : 'no longer get'} money from your income. Its ${pct} % now stays in the account: choose where it goes instead.`,
+      actions: [{ label: 'Change the plan', onclick: "closeModal();goPage('income')", primary: true }, { label: 'Got it', onclick: 'ipPausedSeen()' }] }];
+  });
 
   /* Where a step's money goes when you haven't chosen yet: a pocket or broker whose name fits. */
   window.incomeStepTarget = function (s) {
@@ -373,6 +436,7 @@ if (typeof window !== 'undefined') {
     if (!p.vatModes || typeof p.vatModes !== 'object') p.vatModes = {};
     p.vatModes[vatCat || '*'] = d.vatMode === 'excl' ? 'excl' : 'incl';
     d.saved = snap(d); d.base = planSig(p); d.savedAt = Date.now();
+    ipPausedSeen(false); // you changed the plan: the "goal reached" notice has done its job
     save();
     if (redraw) render();
     else { const st = document.querySelector('.ip-status'); if (st) st.innerHTML = ipStatusHtml(d); }
@@ -397,6 +461,7 @@ if (typeof window !== 'undefined') {
         <label class="switch-row"><button class="toggle ${p.on ? 'on' : ''}" onclick="toggleIncomePlan()" aria-label="Income plan on"></button><span>${p.on ? 'On' : 'Off'}</span></label></div>
       ${pending.length ? `<div class="card ip-card"><div class="eyebrow" style="margin-bottom:8px;">Waiting to be split</div>
         ${pending.map(t => `<div class="split-row"><span class="split-row-what">${escHtml(t.comment || 'Income')} <span class="dim">· ${escHtml(shortDay(t.date))}</span></span><b>${fmtMoney(t.amount, t.currency)}</b><span style="display:flex;gap:6px;justify-content:flex-end;"><button class="btn small primary" onclick="openIncomeSplit('${t.id}')">Split</button><button class="btn small" onclick="skipIncomeSplit('${t.id}')">Skip</button></span></div>`).join('')}</div>` : ''}
+      ${ipPausedHtml()}
       ${d.parts.length ? ipEditorHtml(d) : ipQuickHtml(d)}
       <div class="ip-status" aria-live="polite">${ipStatusHtml(d)}</div>
     </div>`;
