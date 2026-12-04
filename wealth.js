@@ -155,10 +155,11 @@ function renderWealth() {
   <div class="page surface-light">
     <div class="page-head"><div><h1 class="page-title">Wealth</h1><div class="page-subtitle">Everything you own and owe</div></div></div>
 
+    ${tab !== 'liabilities' ? wealthHubHtml(assets) : ''}
     <div class="wealth-top">
       <div class="card">
-        <div class="eyebrow">Net worth</div>
-        <div class="big-number">${fmtMoney(netWorth)}</div>
+        <div class="eyebrow">${tab !== 'liabilities' ? 'Net worth over time' : 'Net worth'}</div>
+        ${tab !== 'liabilities' ? '' : `<div class="big-number">${fmtMoney(netWorth)}</div>`}
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0 12px;font-size:13px;">
           ${change != null && pts.length >= 2 ? `<span class="${change >= 0 ? 'positive' : 'negative'}" style="font-weight:700;">${change >= 0 ? '+' : '−'}${fmtMoney(Math.abs(change))}${first.value ? ` (${fmtPct(change / first.value * 100)})` : ''}</span><span style="opacity:.65;">since ${escHtml(first.label)}</span>` : '<span style="opacity:.65;">Assets minus the debts you added</span>'}
         </div>
@@ -172,12 +173,80 @@ function renderWealth() {
       ${wealthAllocationCardHtml(tab === 'liabilities' ? liabilities : assets, tab)}
     </div>
     ${typeof nwMovesCardHtml === 'function' ? nwMovesCardHtml() : ''}
-    ${tab !== 'liabilities' && typeof thingsCardHtml === 'function' ? thingsCardHtml() : ''}
+    ${tab !== 'liabilities' && typeof overviewPerformanceCardHtml === 'function' ? `<div style="margin-top:20px;">${overviewPerformanceCardHtml()}</div>` : ''}
+    ${tab !== 'liabilities' && typeof overviewBrokersCardHtml === 'function' ? `<div class="ov-pair">${overviewBrokersCardHtml()}${overviewAllocationCardHtml()}</div>` : ''}
 
     ${tab === 'liabilities' ? `<div class="card" style="margin-top:20px;">
       <div class="eyebrow" style="margin-bottom:14px;">Debts</div>
       ${wealthTableHtml(liabilities, tab, period)}
     </div>` : typeof newNavOn === 'function' && !newNavOn() ? `<button class="btn small" style="margin-top:20px;" onclick="setWealthTab('liabilities')">Debts ${ic('chevronRight', 14)}</button>` : ''}
+  </div>`;
+}
+/* ---- The hub (4 Dec 2026, option C): your net worth with the bank beside it and its pie, then
+   big cards you swipe, one per "island": Stocks & ETF, Crypto, Other assets, Things you own, Loan.
+   Each opens its own page with its brokers / exchanges. The loan shows no amount here: it isn't
+   your money and stays on its own page. ---- */
+const WEALTH_STOCK_TYPES = ['Stocks', 'ETFs'];
+function wealthIslands(rows) {
+  const inv = rows.filter(r => !r.loan && /^(e|c|bc|cx):/.test(r.key));
+  const isCrypto = r => r.type === 'Crypto' || r.key.startsWith('cx:');
+  const isStock = r => WEALTH_STOCK_TYPES.includes(r.type) || (r.key.startsWith('bc:'));
+  const pick = f => inv.filter(f);
+  const places = list => Array.from(new Set(list.map(r => r.institution).filter(Boolean)));
+  // Change over about a month, from the daily values per type (saved since 16 Oct 2026).
+  const hist = (data.history || []).filter(h => h.byType && h.date <= dateToYmd(new Date(appToday().getTime() - 30 * 864e5)));
+  const base = hist.length ? hist[hist.length - 1] : null;
+  const typesOf = list => Array.from(new Set(list.filter(r => r.key.startsWith('e:') || r.key.startsWith('c:')).map(r => r.type)));
+  const island = (key, label, list, go, extra) => {
+    const value = list.reduce((t, r) => t + r.value, 0);
+    const types = typesOf(list);
+    const before = base && types.length ? types.reduce((t, ty) => t + (+base.byType[ty] || 0), 0) : null;
+    const now = types.length ? list.filter(r => r.key.startsWith('e:') || r.key.startsWith('c:')).reduce((t, r) => t + r.value, 0) : null;
+    return Object.assign({ key, label, value, places: places(list), go, pct: before > 0 && now != null ? (now - before) / before * 100 : null }, extra || {});
+  };
+  const out = [
+    island('stocks', 'Stocks & ETF', pick(isStock), "goIsland('stocks')"),
+    island('crypto', 'Crypto', pick(isCrypto), "goIsland('crypto')"),
+    island('other', 'Other assets', pick(r => !isCrypto(r) && !isStock(r)), "goIsland('other')"),
+  ];
+  const things = rows.filter(r => r.key.startsWith('b:'));
+  if (things.length || typeof openThingsPage === 'function') out.push(island('things', 'Things you own', things, typeof openThingsPage === 'function' ? 'openThingsPage()' : "goPage('wealth')", { noChange: true }));
+  if (typeof loanList === 'function' && loanList().length) out.push({ key: 'loan', label: 'Loan', loan: true, places: [], go: "goIsland('loan')" });
+  return out;
+}
+function goIsland(tab) { ui.investmentsTab = tab; ui.fromHub = true; goPage('investments'); }
+function wealthHubHtml(rows) {
+  const nw = netWorthTotal(), bank = bankTotal();
+  const own = rows.filter(r => !r.loan && r.value > 0);
+  const groups = groupRows(own, 'type').sort((a, b) => b.value - a.value);
+  const cols = chartTypeColors(groups.map(g => g.name));
+  const segs = groups.map(g => ({ label: g.name, value: g.value, color: cols[g.name] }));
+  const isl = wealthIslands(rows);
+  const islColor = { stocks: 'var(--chart-1)', crypto: 'var(--chart-2)', other: 'var(--chart-6)', things: 'var(--chart-4)', loan: 'var(--chart-other)' };
+  const card = (x, i) => `<button class="wh-post ${i === 0 ? 'first' : ''} ${x.loan ? 'loan' : ''}" onclick="${x.go}" style="--c:${islColor[x.key] || 'var(--chart-other)'}" aria-label="Open ${escHtml(x.label)}">
+      <span class="wh-post-top"><span class="eyebrow">${escHtml(x.label)}</span><span class="wh-chev">${ic('chevronRight', 16)}</span></span>
+      <span class="wh-post-body">
+        ${x.loan ? `<b class="wh-post-val">Its own page</b><span class="wh-post-sub">Not your money: never in your net worth</span>`
+          : `<b class="wh-post-val">${fmtMoney(x.value)}</b>
+             ${x.pct != null && !x.noChange ? `<span class="wh-post-sub ${x.pct >= 0 ? 'positive' : 'negative'}">${x.pct >= 0 ? '▲' : '▼'} ${Math.abs(x.pct).toFixed(1)}% this month</span>` : `<span class="wh-post-sub">${nw > 0 ? ((x.value / nw) * 100).toFixed(0) + '% of your net worth' : ''}</span>`}
+             <span class="wh-post-places">${x.places.length ? escHtml(x.places.slice(0, 4).join(' · ')) + (x.places.length > 4 ? ` +${x.places.length - 4}` : '') : x.key === 'things' ? 'What you own that loses value' : 'Nothing here yet'}</span>`}
+      </span>
+    </button>`;
+  return `
+  <div class="card wh">
+    <div class="wh-top">
+      ${segs.length ? `<div class="wh-pie" onpointerleave="wealthDonutFocus(null)">${wealthDonutSvg(segs)}</div>` : ''}
+      <div class="wh-figs">
+        <div class="eyebrow">Net worth</div>
+        <div class="big-number">${fmtMoney(nw)}</div>
+        <button class="ov-bank" onclick="goPage('accounts')"><b>${fmtMoney(bank)}</b> in the bank</button>
+        ${ui.wealthFocus != null && segs[ui.wealthFocus] ? `<div class="wh-focus"><span class="donut-swatch" style="background:${segs[ui.wealthFocus].color};"></span>${escHtml(segs[ui.wealthFocus].label)} · <b>${fmtMoney(segs[ui.wealthFocus].value)}</b> · ${(segs[ui.wealthFocus].value / (segs.reduce((t, x) => t + x.value, 0) || 1) * 100).toFixed(1)}%</div>` : `<div class="wh-focus dim">Point at the pie to read a slice</div>`}
+      </div>
+    </div>
+    <div class="wh-strip-wrap">
+      <div class="wh-strip" id="wh-strip" tabindex="0" role="group" aria-label="Your wealth, by island">${isl.map(card).join('')}</div>
+      <div class="wh-nav"><button class="tb-btn" onclick="document.getElementById('wh-strip').scrollBy({left:-300,behavior:'smooth'})" aria-label="Previous">${ic('chevronLeft', 16)}</button><button class="tb-btn" onclick="document.getElementById('wh-strip').scrollBy({left:300,behavior:'smooth'})" aria-label="Next">${ic('chevronRight', 16)}</button></div>
+    </div>
   </div>`;
 }
 function setWealthTab(t) { ui.wealthTab = t; ui.wealthMenu = null; ui.wealthFilter = null; render(); }

@@ -10,10 +10,12 @@
 /* ---------- Tokens ---------- */
 :root {
   /* Colour: ink and paper, and greys in between */
+  /* Look C (4 Dec 2026, the user's choice): "ink", dark by default; light is its inverse in white:
+     a white ground with cards one grey step down, numbers bold, no dot grid. */
   --fx-ink: #0B0B0C;
-  --fx-paper: #FFFFFF;
-  --fx-bg: #F5F5F5;
-  --fx-dim: #5E5E62;            /* 6.3:1 on paper, 5.8:1 on bg (AA) */
+  --fx-paper: #F2F2F0;
+  --fx-bg: #FFFFFF;
+  --fx-dim: #56565A;            /* 6.6:1 on the card, 7.4:1 on the ground (AA) */
   --fx-faint: #8E8E93;          /* decoration only, never body text */
   --fx-line: rgba(0,0,0,.10);
   --fx-line-strong: rgba(0,0,0,.30);
@@ -80,12 +82,12 @@
   --ov-c1: var(--chart-1); --ov-c2: var(--chart-2); --ov-c3: var(--chart-3);
 }
 html[data-mode="dark"] {
-  --fx-ink: #F5F5F5;
-  --fx-paper: #0A0A0B;
-  --fx-bg: #000000;
-  --fx-dim: #A1A1A6;            /* 7.9:1 on paper (AA) */
+  --fx-ink: #F2F2F0;
+  --fx-paper: #17171A;
+  --fx-bg: #0C0C0D;
+  --fx-dim: #A6A6AA;            /* 7.3:1 on the card (AA) */
   --fx-faint: #6E6E73;
-  --fx-line: rgba(255,255,255,.12);
+  --fx-line: rgba(255,255,255,.11);
   --fx-line-strong: rgba(255,255,255,.34);
   --fx-fill: rgba(255,255,255,.05);
   --fx-fill-2: rgba(255,255,255,.09);
@@ -136,6 +138,8 @@ body::before, html[data-mode="dark"] body::before {
   will-change: transform;
 }
 body::after, html[data-mode="dark"] body::after { content: none; display: none; animation: none; }
+/* Look C has no dot grid: a plain ground, so the cards and the numbers stand out. */
+body::before, html[data-mode="dark"] body::before { content: none; display: none; animation: none; }
 @keyframes fxGrid { from { transform: translate3d(0,0,0); } to { transform: translate3d(24px,24px,0); } }
 html.fx-calm body::before { animation: none; }
 
@@ -164,13 +168,13 @@ html.fx-calm body::before { animation: none; }
 html[data-mode="dark"] .card, html[data-mode="dark"] .card-dark, html[data-mode="dark"] .modal, html[data-mode="dark"] .sidebar {
   -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none;
 }
-html[data-mode="dark"] .card, html[data-mode="dark"] .card-dark { background-color: rgba(10,10,11,.88); }
-html[data-mode="dark"] .modal { background: #0A0A0B; }
+html[data-mode="dark"] .card, html[data-mode="dark"] .card-dark { background-color: var(--fx-paper); }
+html[data-mode="dark"] .modal { background: var(--fx-paper); }
 html[data-mode="dark"] .card-nested, .card-nested { background: var(--fx-fill); }
 .sidebar { border-right-color: var(--fx-line); }
-html[data-mode="dark"] .sidebar { background: rgba(0,0,0,.82); }
+html[data-mode="dark"] .sidebar { background: var(--fx-bg); }
 .topbar { background: color-mix(in srgb, var(--fx-bg) 84%, transparent); }
-html[data-mode="dark"] .topbar { background: rgba(0,0,0,.6); }
+html[data-mode="dark"] .topbar { background: color-mix(in srgb, var(--fx-bg) 84%, transparent); }
 .modal-backdrop { background: rgba(0,0,0,.42); }
 html[data-mode="dark"] .modal-backdrop { background: rgba(0,0,0,.72); }
 .filter-menu { box-shadow: var(--fx-shadow); }

@@ -53,8 +53,8 @@ test('sync dot, the Saved check, and no sideways scroll', async ({ page }, info)
 
 test('reduced motion: the mode switches at once, digits do not roll, nothing is lost', async ({ page }) => {
   const errors = await openApp(page, { reducedMotion: true });
-  await page.getByRole('button', { name: 'Switch to dark mode' }).click();
-  expect(await page.evaluate(() => document.documentElement.getAttribute('data-mode'))).toBe('dark');
+  await page.getByRole('button', { name: 'Switch to light mode' }).click();
+  expect(await page.evaluate(() => document.documentElement.getAttribute('data-mode'))).toBe(null);
   await expect(page.locator('.fx-wipe')).toHaveCount(0);
   await page.evaluate(() => { data.accounts[0].balance += 7; render(); });
   await expect(page.locator('.fx-d')).toHaveCount(0);

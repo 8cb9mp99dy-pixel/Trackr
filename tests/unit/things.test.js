@@ -39,3 +39,14 @@ test('the kinds have a usual rate; an unknown one is Other', () => {
   assert.ok(Math.abs(at.value - 15450) < 20);
   assert.ok(Math.abs(at.lossNextYear - 14450 * 0.15) < 20); // the car only: the sold phone doesn't count
 });
+
+test('thingsCurve: the total at the start of each month, 0 before it was bought', () => {
+  const { thingsCurve } = require('../../things.js');
+  const car = { price: 10000, boughtOn: '2026-01-15', rate: 10 };
+  const c = thingsCurve([car], '2026-01-01', 13);
+  assert.strictEqual(c.length, 14);
+  assert.strictEqual(c[0].value, 0);
+  assert.strictEqual(c[1].date, '2026-02-01');
+  assert.ok(c[1].value < 10000 && c[1].value > 9900);
+  assert.ok(c[13].value < c[1].value);
+});

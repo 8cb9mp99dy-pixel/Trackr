@@ -67,12 +67,13 @@ if (typeof module !== 'undefined' && module.exports) {
       <div class="ov-top">
         <div>
           <div class="eyebrow">Total net worth</div>
-          <div class="big-number">${fmtMoney(nw)}</div>
+          <div class="ov-nw-line"><button class="big-number ov-nw-btn" onclick="goPage('wealth')" aria-label="Open Wealth">${fmtMoney(nw)}</button><button class="ov-bank" onclick="goPage('accounts')"><b>${fmtMoney(bankTotal())}</b> in the bank</button></div>
           ${ch ? `<div class="ov-change ${up ? 'up' : 'down'}">${up ? '▲' : '▼'} ${signed(ch.abs)}${ch.pct != null ? ` <span>(${Math.abs(ch.pct).toFixed(1)}%)</span>` : ''} <em>since ${escHtml(shortDay(ch.from))}</em></div>` : '<div class="ov-change"><em>The chart fills in day by day.</em></div>'}
         </div>
-        <div class="seg-row" style="margin:0;" role="group" aria-label="Period">${RANGES.map(([k]) => `<button class="seg ${range === k ? 'on' : ''}" onclick="ui.ovRange='${k}';render()">${k}</button>`).join('')}</div>
+        <div class="ov-top-r"><div class="seg-row" style="margin:0;" role="group" aria-label="Period">${RANGES.map(([k]) => `<button class="seg ${range === k ? 'on' : ''}" onclick="ui.ovRange='${k}';render()">${k}</button>`).join('')}</div>
+          ${sp ? `<button class="link-btn ov-big-btn" onclick="ui.ovChartBig=!ui.ovChartBig;render()" aria-pressed="${ui.ovChartBig ? 'true' : 'false'}">${ic(ui.ovChartBig ? 'chevronUp' : 'maximize', 14)} ${ui.ovChartBig ? 'Smaller chart' : 'Full chart'}</button>` : ''}</div>
       </div>
-      ${sp ? `<div class="ov-chart" onpointermove="ovChartHover(event)" onpointerleave="ovChartHover(null)" data-n="${pts.length}">
+      ${sp ? `<div class="ov-chart ${ui.ovChartBig ? 'big' : ''}" onpointermove="ovChartHover(event)" onpointerleave="ovChartHover(null)" data-n="${pts.length}">
           <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="Net worth over the period">
             <defs><linearGradient id="ovg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${up ? 'var(--positive)' : 'var(--negative)'}" stop-opacity=".22"/><stop offset="1" stop-color="${up ? 'var(--positive)' : 'var(--negative)'}" stop-opacity="0"/></linearGradient></defs>
             <path class="ov-area" d="${sp.area}" fill="url(#ovg)"/>
@@ -131,4 +132,50 @@ if (typeof module !== 'undefined' && module.exports) {
       </div>
     </div>`;
   };
+  /* ---- Tiles (4 Dec 2026, the user's mix of A, B and C): this month, next goal, top spending,
+     Inbox. A computer shows them in a row; a phone swipes them. Every tile opens its page. ---- */
+  window.overviewTilesHtml = function () {
+    const now = appToday();
+    const inc = monthIncome(now), out = monthExpenses(now), left = inc - out;
+    const daysLeft = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate();
+    // Next goal: the soonest not reached; and how many are on track.
+    const goals = typeof goalEntries === 'function' ? goalEntries().filter(e => e.s.target > 0) : [];
+    const next = goals.find(e => e.s.status !== 'done');
+    const onTrack = goals.filter(e => e.s.status === 'on' || e.s.status === 'done').length;
+    // Top spending this month, by category (one colour per category, as everywhere).
+    const byCat = {};
+    monthTransactions(now).filter(t => t.type === 'expense').forEach(t => { const k = t.categoryId || ''; byCat[k] = (byCat[k] || 0) + txEUR(t); });
+    const top = Object.keys(byCat).map(k => ({ k, v: byCat[k] })).filter(x => x.v > 0).sort((a, b) => b.v - a.v).slice(0, 3);
+    const inbox = typeof inboxCount === 'function' ? inboxCount() : 0;
+    const tile = (cls, label, body, go, aria) => `<button class="ov-tile ${cls}" onclick="${go}" aria-label="${escHtml(aria || label)}"><span class="eyebrow">${label}</span>${body}</button>`;
+    return `<div class="ov-tiles" role="group" aria-label="At a glance">
+      ${tile('ov-t-month', escHtml(now.toLocaleDateString('en-GB', { month: 'long' })), `<b class="ov-t-big ${left >= 0 ? '' : 'negative'}">${left >= 0 ? '' : '−'}${fmtMoney(Math.abs(left))}</b><span class="ov-t-sub">left · ${daysLeft} day${daysLeft === 1 ? '' : 's'} to go</span>
+        <span class="ov-t-io"><span>In <b class="positive">${fmtMoney(inc)}</b></span><span>Out <b class="negative">${fmtMoney(out)}</b></span></span>`, "goPage('budget')", 'This month in Budget')}
+      ${tile('ov-t-goal', 'Next goal', next ? `<span class="ov-t-goal-name">${escHtml(next.icon)} <b>${escHtml(next.name)}</b></span>
+        <span class="goal-bar ov-t-bar"><span style="width:${next.s.pct.toFixed(1)}%;"></span></span>
+        <span class="ov-t-sub">${next.s.pct.toFixed(0)}%${next.s.left ? ` · ${fmtMoney(next.s.left)} to go` : ''}</span>
+        <span class="ov-t-sub">${onTrack} of ${goals.length} on track</span>` : `<b class="ov-t-big">—</b><span class="ov-t-sub">No goal yet. Tap to add one.</span>`, next ? next.open : "goPage('goals')", 'Goals')}
+      ${tile('ov-t-spend', 'Top spending', top.length ? `<span class="ov-t-cats">${top.map(x => { const c = categoryById('expense', x.k); return `<span class="ov-t-cat"><i style="background:${categoryChartColor('expense', x.k)}"></i><span>${escHtml(c ? c.name : 'Other')}</span><b>${fmtMoney(x.v)}</b></span>`; }).join('')}</span>` : `<span class="ov-t-sub">Nothing spent yet this month.</span>`, "ui.budgetTab='transactions';goPage('budget')", 'Top spending this month')}
+      ${tile('ov-t-inbox ' + (inbox ? 'has' : ''), 'Inbox', `<b class="ov-t-big">${inbox || '0'}</b><span class="ov-t-sub">${inbox ? `to review${inbox ? '' : ''}` : 'Nothing waiting'}</span>${inbox ? '<span class="ov-t-dot" aria-hidden="true"></span>' : ''}`, "openInbox()", inbox ? `Inbox: ${inbox} to review` : 'Inbox: nothing waiting')}
+    </div>`;
+  };
+
+  /* ---- Recent: the last few transactions; a tap opens one. ---- */
+  window.overviewRecentHtml = function () {
+    const pm = !!(data.settings && data.settings.showPocketMoves);
+    const list = (data.budgetTransactions || []).filter(t => t.date && t.date <= todayYmd() && (pm || typeof isPocketMove !== 'function' || !isPocketMove(t)))
+      .slice().sort((a, b) => (b.date + (b.createdAt || '')).localeCompare(a.date + (a.createdAt || ''))).slice(0, 6);
+    if (!list.length) return '';
+    return `<div class="card ov-recent">
+      <div class="row-flex" style="margin-bottom:6px;"><div class="eyebrow" style="margin:0;">Recent</div><button class="link-btn" onclick="goPage('budget')">All ${ic('chevronRight', 14)}</button></div>
+      ${list.map(t => {
+        const cat = t.type === 'transfer' ? null : categoryById(t.type === 'income' ? 'income' : 'expense', t.categoryId);
+        const name = t.comment || (t.type === 'transfer' ? 'Transfer' : cat ? cat.name : '—');
+        const sub = t.type === 'transfer' ? `${(transferEndpoint(t.from) || {}).label || t.fromLabel || '—'} → ${(transferEndpoint(t.to) || {}).label || t.toLabel || '—'}` : (cat ? cat.name : '');
+        const sign = t.type === 'income' ? '+' : t.type === 'expense' ? '−' : '';
+        return `<button class="ov-r-row" onclick="openTxForm('${t.id}')">${txAvatarHtml(t)}<span class="nm"><span class="nm-1">${escHtml(name)}</span><span class="nm-2">${escHtml(dayLabel(t.date))}${sub ? ' · ' + escHtml(sub) : ''}</span></span><b class="${t.type === 'income' ? 'positive' : ''}">${fmtEurFirst(t, sign)}</b></button>`;
+      }).join('')}
+    </div>`;
+  };
+
 }

@@ -39,6 +39,7 @@ if (typeof module !== 'undefined' && module.exports) {
     return `<span class="gp-tile ${cls || ''}">${url ? `<img src="${url}" alt="">` : escHtml(e.icon)}</span>`;
   };
 
+  window.goalEntries = goalEntries; // the Overview's Goals tile
   /* ---- The overview ---- */
   window.goalsOverviewHtml = function () {
     const all = goalEntries().filter(e => e.s.target > 0);

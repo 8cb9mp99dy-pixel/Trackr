@@ -54,7 +54,7 @@ test('where you spend: top shops, one shop per month, how often, each time; from
 test('a car loses value by itself, counts in net worth (not in what you invest), sold, undo', async ({ page }) => {
   const errors = await openApp(page);
   const nw0 = await page.evaluate(() => netWorthTotal());
-  await goPage(page, 'wealth');
+  await goPage(page, 'things');
   const card = page.locator('.things-card');
   await card.getByRole('button', { name: 'Add' }).click();
   const m = page.locator('.modal');

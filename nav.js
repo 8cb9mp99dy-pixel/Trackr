@@ -23,7 +23,7 @@
 const NEW_NAV = [
   { id: 'dashboard', label: 'Home', icon: 'home', phone: true, pages: ['dashboard'] },
   { id: 'budget', label: 'Money', icon: 'receipt', phone: true, pages: ['budget', 'income', 'inbox'] },
-  { id: 'wealth', label: 'Wealth', icon: 'pie', phone: true, pages: ['wealth', 'accounts', 'pockets', 'investments', 'investAccount', 'manual-prices', 'positions-import', 'watchlist'] },
+  { id: 'wealth', label: 'Wealth', icon: 'pie', phone: true, pages: ['wealth', 'accounts', 'pockets', 'investments', 'investAccount', 'manual-prices', 'positions-import', 'watchlist', 'things'] },
   { id: 'goals', label: 'Plan', icon: 'target', phone: true, pages: ['goals', 'analysis'] },
   { id: 'settings', label: 'Settings', icon: 'settings', pages: ['settings'] },
 ];
@@ -47,6 +47,7 @@ const SECTION_TABS = {
     ['Pockets', "goPockets()", () => ui.page === 'pockets'],
     ['Investments', "goPage('investments')", () => ['investments', 'investAccount', 'manual-prices', 'positions-import'].includes(ui.page)],
     ['Watchlist', "goPage('watchlist')", () => ui.page === 'watchlist'],
+    ['Things', "goPage('things')", () => ui.page === 'things'],
     ['Debts', "goWealthSection('liabilities')", () => ui.page === 'wealth' && ui.wealthTab === 'liabilities'],
   ],
   goals: [

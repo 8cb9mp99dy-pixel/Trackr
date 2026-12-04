@@ -9,7 +9,10 @@
  *   reset: { date, value } (you typed what it's worth that day; it keeps losing from there),
  *   soldOn, soldFor, note, currency: 'EUR' }]
  * Value = the starting value × (1 − rate) ^ years since, never under the floor; 0 before it was
- * bought and from the day it was sold. Pure: thingValue, thingKind, thingsAt (Node-tested).
+ * bought and from the day it was sold. Pure: thingValue, thingKind, thingsAt, thingsCurve (Node-tested).
+ *
+ * Its own page (4 Dec 2026): Wealth → Things (`openThingsPage()`): what they're worth, what you
+ * paid, what they've lost, the next 5 years drawn, and one card per thing with its own curve.
  */
 const THING_KINDS = [
   // id, name, icon (ic()), % lost a year (a usual figure; you can change it)
@@ -46,8 +49,18 @@ function thingsAt(list, ymd) {
   return { value: Math.round(sum(list, ymd) * 100) / 100, lossNextYear: Math.round((sum(kept, ymd) - sum(kept, shift(ymd, 1))) * 100) / 100 };
 }
 
+/* The total value at the start of each month, from `fromYmd` to `months` later (for the chart). */
+function thingsCurve(list, fromYmd, months) {
+  const out = [];
+  for (let i = 0; i <= months; i++) {
+    const d = new Date(Date.UTC(+fromYmd.slice(0, 4), +fromYmd.slice(5, 7) - 1 + i, 1)).toISOString().slice(0, 10);
+    out.push({ date: d, value: Math.round((list || []).reduce((s, t) => s + thingValue(t, d), 0) * 100) / 100 });
+  }
+  return out;
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { THING_KINDS, thingKind, thingValue, thingsAt };
+  module.exports = { THING_KINDS, thingKind, thingValue, thingsAt, thingsCurve };
 } else {
   const list = () => data.belongings || (data.belongings = []);
   const eur = (t, v) => toEUR(v, t.currency || 'EUR');
@@ -152,5 +165,57 @@ if (typeof module !== 'undefined' && module.exports) {
     save(); render();
   };
 
-  window.__palette.push(add => add('Add', 'Something you own', 'A car or a computer that loses value', () => { goPage('wealth'); openThingForm(); }, 'plus'));
+  /* ---- Its own page (4 Dec 2026): Wealth → Things ---- */
+  window.openThingsPage = function () { goPage('things'); };
+  const curveSvg = (pts, w, h, today) => {
+    while (pts.length > 2 && !(pts[0].value > 0)) pts = pts.slice(1); // starts the month after it was bought
+    const vs = pts.map(p => p.value), hi = Math.max(1, ...vs);
+    const xy = pts.map((p, i) => [i / Math.max(1, pts.length - 1) * w, h - 4 - p.value / hi * (h - 10)]);
+    const line = xy.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('');
+    const ti = pts.findIndex(p => p.date > today) - 1;
+    const tx = ti >= 0 ? xy[ti][0] : null;
+    return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" class="th-curve" aria-hidden="true">
+      <path d="${line}L${w} ${h}L0 ${h}Z" class="th-area"/><path d="${line}" class="th-line" vector-effect="non-scaling-stroke"/>
+      ${tx != null ? `<line x1="${tx}" x2="${tx}" y1="0" y2="${h}" class="th-today" vector-effect="non-scaling-stroke"/>` : ''}</svg>`;
+  };
+  window.__pageRenderers.things = function () {
+    const today = todayYmd(), own = list().filter(t => !t.soldOn || t.soldOn > today), sold = list().filter(t => t.soldOn && t.soldOn <= today);
+    const total = thingsTotal(), paid = own.reduce((s, t) => s + eur(t, +t.price || 0), 0), at = thingsAt(own, today);
+    const first = own.reduce((m, t) => (t.boughtOn && t.boughtOn < m ? t.boughtOn : m), today);
+    const startMonths = Math.max(0, (+today.slice(0, 4) - +first.slice(0, 4)) * 12 + (+today.slice(5, 7) - +first.slice(5, 7)));
+    const curve = own.length ? thingsCurve(own, first.slice(0, 8) + '01', startMonths + 60) : [];
+    const in5 = curve.length ? curve[curve.length - 1].value : 0;
+    const stat = (label, v, cls) => `<div class="th-stat"><span class="eyebrow">${label}</span><b class="${cls || ''}">${v}</b></div>`;
+    const card = t => {
+      const k = thingKind(t.kind), v = thingNow(t), p = eur(t, +t.price || 0), share = p > 0 ? Math.max(0, Math.min(100, v / p * 100)) : 0;
+      const c = thingsCurve([Object.assign({}, t, { soldOn: null })], t.boughtOn.slice(0, 8) + '01', Math.max(12, (+today.slice(0, 4) - +t.boughtOn.slice(0, 4)) * 12 + (+today.slice(5, 7) - +t.boughtOn.slice(5, 7)) + 36));
+      return `<button class="th-card" onclick="openThingForm('${t.id}')">
+        <span class="th-card-top"><span class="things-ic" aria-hidden="true">${ic(k.icon, 20)}</span><span class="th-card-name"><b>${escHtml(t.name || k.name)}</b><small>${escHtml(k.name)} · −${+t.rate || 0}% a year</small></span></span>
+        <span class="th-card-val"><b>${fmtMoney(v)}</b><small>${Math.round(share)}% of the ${fmtMoney(p)} you paid</small></span>
+        ${curveSvg(c.map(x => ({ date: x.date, value: toEUR(x.value, t.currency || 'EUR') })), 240, 54, today)}
+        <span class="th-card-foot"><span>Bought ${escHtml(ymdToDate(t.boughtOn).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }))}</span><span>Lost ${fmtMoney(Math.max(0, p - v))}</span></span>
+      </button>`;
+    };
+    return `
+    <div class="page surface-light">
+      <div class="page-head"><div><button class="link-btn wh-back" onclick="goPage('wealth')">${ic('chevronLeft', 14)} Wealth</button><h1 class="page-title">Things you own</h1><div class="page-subtitle">A car, a bike, a computer: they lose value by themselves</div></div>
+        <button class="btn primary" onclick="openThingForm()">${ic('plus', 15)} Add</button></div>
+      ${own.length ? `
+      <div class="card th-hero">
+        <div class="th-stats">
+          ${stat('Worth today', fmtMoney(total))}
+          ${stat('You paid', fmtMoney(paid))}
+          ${stat('Lost so far', '−' + fmtMoney(Math.max(0, paid - total)), 'negative')}
+          ${stat('Next 12 months', at.lossNextYear > 0 ? '−' + fmtMoney(at.lossNextYear) : '—', at.lossNextYear > 0 ? 'negative' : '')}
+        </div>
+        <div class="th-chart">${curveSvg(curve, 640, 150, today)}
+          <div class="th-chart-x"><span>${escHtml(ymdToDate(first).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }))}</span><span>Dashed line: today</span><span>In 5 years: ${fmtMoney(in5)}</span></div></div>
+        <div class="dim" style="font-size:12.5px;">In your net worth, never in what you invest (the simulator, financial independence and box 3 leave it out). About ${fmtMoney(at.lossNextYear / 12)} a month.</div>
+      </div>
+      <div class="th-grid">${own.map(card).join('')}</div>` : ''}
+      ${thingsCardHtml()}
+    </div>`;
+  };
+  window.__palette.push(add => add('Add', 'Something you own', 'A car or a computer that loses value', () => { goPage('things'); openThingForm(); }, 'plus'));
+  window.__palette.push(add => add('Wealth', 'Things you own', 'What they are worth and lose', () => goPage('things'), 'box'));
 }

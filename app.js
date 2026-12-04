@@ -2740,16 +2740,18 @@ function renderDashboard() {
     ${recapBannerHtml()}
     ${typeof weekSummaryBannerHtml === 'function' ? weekSummaryBannerHtml() : ''}
     ${typeof insightsHtml === 'function' ? insightsHtml() : ''}
-    ${typeof overviewHeroHtml === 'function' ? `${overviewHeroHtml()}${accountChips ? `<div class="chip-scroll ov-accounts" tabindex="0" role="group" aria-label="Your accounts">${accountChips}</div>` : ''}` : classicNetWorthCard}
-
-    ${(() => { let h = ''; runHooks('__overviewCards', f => { h += f() || ''; }); return h; })()}
-
-    ${typeof overviewMonthHtml === 'function' ? overviewMonthHtml() : classicMonthCards}
-
-    ${typeof overviewHistoryCardHtml === 'function' ? overviewHistoryCardHtml() : ''}
-    ${typeof overviewPerformanceCardHtml === 'function' ? overviewPerformanceCardHtml() : ''}
-
-    ${typeof overviewBrokersCardHtml === 'function' ? `<div class="ov-pair">${overviewBrokersCardHtml()}${overviewAllocationCardHtml()}</div>` : ''}
+    ${typeof overviewHeroHtml === 'function' ? `<div class="ov2">
+      <div class="ov2-main">
+        ${overviewHeroHtml()}
+        ${typeof overviewTilesHtml === 'function' ? overviewTilesHtml() : ''}
+        ${typeof newsCardHtml === 'function' ? newsCardHtml('both', { title: 'News', max: 10, layout: 'strip', cls: 'ov2-phone-only' }) : ''}
+        ${(() => { let h = ''; runHooks('__overviewCards', f => { h += f() || ''; }); return h; })()}
+        ${overviewMonthHtml()}
+        ${typeof overviewRecentHtml === 'function' ? overviewRecentHtml() : ''}
+        ${accountChips ? `<div class="chip-scroll ov-accounts" tabindex="0" role="group" aria-label="Your accounts">${accountChips}</div>` : ''}
+      </div>
+      ${typeof newsCardHtml === 'function' ? `<aside class="ov2-side">${newsCardHtml('both', { title: 'News', max: 9, cls: 'ov2-wide-only' })}</aside>` : ''}
+    </div>` : `${classicNetWorthCard}${classicMonthCards}`}
 
   </div>`;
 }
@@ -5406,7 +5408,7 @@ function renderInvestments() {
   return `
   <div class="page surface-dark">
     <div class="page-head">
-      <div><h1 class="page-title">Portfolio</h1><div class="page-subtitle">${typeof portfolioChartHtml === 'function' ? `${fmtMoney(value)} with cash · invested ${fmtMoney(invested)} · EUR/USD ${eurUsd().toFixed(4)}` : 'Investment overview'}</div></div>
+      <div>${typeof wealthHubHtml === 'function' ? `<button class="link-btn wh-back" onclick="goPage('wealth')">${ic('chevronLeft', 14)} Wealth</button>` : ''}<h1 class="page-title">Portfolio</h1><div class="page-subtitle">${typeof portfolioChartHtml === 'function' ? `${fmtMoney(value)} with cash · invested ${fmtMoney(invested)} · EUR/USD ${eurUsd().toFixed(4)}` : 'Investment overview'}</div></div>
       <div class="row-flex" style="gap:8px;">
         ${typeof newNavOn === 'function' && newNavOn() ? '' : `<button class="btn" onclick="goPage('watchlist')" title="Prices you follow without owning them, with alerts">${ic('eye', 15)} Watchlist</button>`}
         <button class="btn" onclick="refreshPrices()" title="Fetch the latest live price for every Stock/ETF/other asset (by ISIN) and every crypto holding">${ui.assetPriceFetching || ui.cryptoPriceFetching ? '…' : '↻'} Refresh</button>
