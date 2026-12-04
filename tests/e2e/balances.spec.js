@@ -295,3 +295,36 @@ test('the real buttons: close a pocket, count the cash, record a deposit, apply 
 
   expect(errors).toEqual([]);
 });
+
+test('Statement: each line with the balance after it, compare with the bank, mark it checked or mark what is missing', async ({ page }) => {
+  const errors = await openApp(page);
+  await switchOn(page);
+  const acc = await page.evaluate(() => data.accounts.find(a => !(a.pockets || []).length && a.kind !== 'cash') || data.accounts[0]);
+  await page.evaluate(id => {
+    openTxForm(null, { type: 'expense', amount: '12.50', comment: 'Demo Statement Shop', accountId: id, date: '2026-10-18', categoryId: data.categories.expense[0].id }); saveTxForm(); if (ui.modal) closeModal();
+    openStatement('acc:' + id);
+  }, acc.id);
+  const modal = page.locator('.modal');
+  await expect(modal).toContainText('Statement');
+  const first = modal.locator('.st-list .st-row:not(.st-cols)').first();
+  await expect(first).toContainText('Demo Statement Shop');
+  const value = await page.evaluate(id => balancesNow().values['acc:' + id], acc.id);
+  // The balance after the newest line is today's balance.
+  expect(await first.locator('.st-bal').innerText()).toContain(value.toLocaleString('en-GB', { minimumFractionDigits: 2 }).split('.')[0]);
+  // It matches: marked as checked today.
+  await page.locator('#st-real').fill(String(value));
+  await modal.getByRole('button', { name: 'Compare' }).click();
+  await expect(modal).toContainText('It matches');
+  await modal.getByRole('button', { name: 'Mark as checked today' }).click();
+  expect(await page.evaluate(id => accountById(id).reconciled, acc.id)).toEqual({ date: '2026-10-18', value });
+  // The bank shows 5 less: said plainly, and the difference can be marked as not explained in Budget.
+  await page.locator('#st-real').fill(String(value - 5));
+  await modal.getByRole('button', { name: 'Compare' }).click();
+  await expect(modal).toContainText('less at the bank');
+  await modal.getByRole('button', { name: /mark .* as not explained/ }).click();
+  await expect(page.locator('.modal')).toContainText('Fix a balance in Budget');
+  // Hidden with the eye.
+  await page.evaluate(id => { togglePrivacy(); openStatement('acc:' + id); }, acc.id);
+  expect(await page.locator('.modal').innerText()).not.toContain(String(Math.round(value)));
+  expect(errors).toEqual([]);
+});

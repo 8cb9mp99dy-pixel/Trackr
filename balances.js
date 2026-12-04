@@ -155,6 +155,31 @@ function balCounts(doc, env, rec) {
     : rec.accountId ? [rec.pocketId ? `pk:${rec.accountId}:${rec.pocketId}` : 'acc:' + rec.accountId] : [];
   return refs.some(ref => { const p = ref && places.get(ref); return !!p && rec.date >= (p.openingDate || env.today); });
 }
+/* One place's statement, like the bank app's (4 Dec 2026, the user: "every euro that disappears
+   must be marked"): its start, every transaction that moves it from that day with the balance
+   after each one (newest first), the corrections (money no transaction explains), and the
+   transactions that touch it but move nothing, each with why: dated before the start, or its
+   pocket was deleted. → { ref, name, ccy, start, opening, value, rows, corrections, notCounted } */
+function balStatement(doc, env, ref) {
+  const places = balPlaces(doc, env), p = places.get(ref);
+  if (!p) return null;
+  const r = balCompute(doc, env), a = r.anchors.find(x => x.ref === ref);
+  const start = a ? a.date : p.openingDate, opening = a ? a.opening : p.opening;
+  const all = balEffects(doc, env, doc.budgetTransactions || [], places).filter(e => e.ref === ref);
+  const ord = (x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : String(x.tx.createdAt || x.tx.id).localeCompare(String(y.tx.createdAt || y.tx.id)));
+  let bal = opening;
+  const rows = all.filter(e => e.date >= start).sort(ord).map(e => { bal = balR2(bal + e.delta); return { tx: e.tx, date: e.date, delta: balR2(e.delta), after: bal, correction: !!(e.tx.correction || e.tx.from === BAL_ADJ || e.tx.to === BAL_ADJ) }; }).reverse();
+  const notCounted = all.filter(e => e.date < start).map(e => ({ tx: e.tx, date: e.date, delta: balR2(e.delta), why: 'before' }));
+  // An income or expense whose pocket here was deleted moves nothing at all.
+  const accId = p.kind === 'acc' ? p.obj.id : p.accountId;
+  if (p.kind === 'acc') (doc.budgetTransactions || []).forEach(t => {
+    if (t && (t.type === 'income' || t.type === 'expense') && t.accountId === accId && t.pocketId && !places.has(`pk:${accId}:${t.pocketId}`)) notCounted.push({ tx: t, date: t.date, delta: balR2((t.type === 'income' ? 1 : -1) * (+t.amount || 0)), why: 'pocket' });
+  });
+  notCounted.sort((x, y) => (x.date < y.date ? 1 : -1));
+  const corr = rows.filter(x => x.correction);
+  return { ref, name: p.name, ccy: p.ccy, kind: p.kind, start, opening: balR2(opening), value: r.values[ref], rows, notCounted,
+    corrections: { n: corr.length, in: balR2(corr.filter(x => x.delta > 0).reduce((s, x) => s + x.delta, 0)), out: balR2(corr.filter(x => x.delta < 0).reduce((s, x) => s - x.delta, 0)) } };
+}
 /* A "Balance correction": a transfer from / to nowhere, so it shows in Budget and moves no budget. */
 function balCorrection(ref, delta, today, ccy, name, id) {
   const r = { id, date: today, type: 'transfer', categoryId: null, subCategoryId: null, nature: 'Variable', paymentMethodId: null, accountId: null,
@@ -217,7 +242,7 @@ function balMerge(local, remote) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { balPlaces, balResolve, balAmountIn, balEffects, balCompute, balRefused, balCounts, balCorrection, balTxSig, balMerge, BAL_ADJ };
+  module.exports = { balPlaces, balResolve, balAmountIn, balEffects, balCompute, balRefused, balCounts, balCorrection, balTxSig, balMerge, balStatement, BAL_ADJ };
 }
 
 /* ===================== In the app ===================== */
@@ -508,6 +533,72 @@ if (typeof window !== 'undefined') {
     return [];
   });
   if (window.__palette) window.__palette.push(add => add('Accounts', 'Balance check', 'Compare with your bank apps', () => openBalanceSwitch(), 'bank'));
+
+  /* ---- Statement: one account or pocket, line by line, like the bank app (4 Dec 2026) ----
+     The balance after each transaction, so it can be compared with Revolut's list; the money no
+     transaction explains (corrections) counted apart; what touches it but moves nothing, with
+     why; "Compare with the bank" says if it matches, and marks the day it did (p.obj.reconciled). */
+  window.openStatement = function (ref) { ui.modal = { type: 'statement', payload: { ref, real: '', all: false } }; render(); };
+  const placeObj = ref => { const pl = balPlaces(data, env(false)).get(balResolve(ref, data, env(false))); return pl || null; };
+  const stmtPlaces = ref => {
+    const a = ref.startsWith('acc:') || ref.startsWith('pk:') ? accountById(ref.split(':')[1]) : null;
+    return a ? [{ ref: 'acc:' + a.id, name: mainBalanceName(a) }].concat((a.pockets || []).filter(p => !p.finishedAt || +p.amountSaved > 0).map(p => ({ ref: `pk:${a.id}:${p.id}`, name: `${p.icon || ''} ${p.name}`.trim() }))) : [];
+  };
+  window.__modalRenderers.statement = function (p) {
+    const head = t => `<div class="modal-head"><div class="modal-title">${t}</div><button class="close-x" aria-label="Close" onclick="closeModal()">✕</button></div>`;
+    if (!balancesFromTx()) return `${head('Statement')}
+      <p style="font-size:14px;line-height:1.5;margin:0 0 10px;">Your balances are still numbers typed by hand, so Trackr can't show where each euro went.</p>
+      <p class="dim" style="font-size:13px;line-height:1.5;margin:0 0 12px;">Switch to <b>balances from transactions</b>: you type what each bank app shows today once, then only money coming in or going out moves a balance, and transfers move both accounts together.</p>
+      <div class="modal-actions"><button class="btn ghost" onclick="closeModal()">Not now</button><button class="btn primary" onclick="openBalanceSwitch()">Start the balance check</button></div>`;
+    const key = balResolve(p.ref, data, env(false)), st = balStatement(data, env(false), key);
+    if (!st) return `${head('Statement')}<div class="modal-actions"><button class="btn primary" onclick="closeModal()">OK</button></div>`;
+    const m = (v, sign) => (sign && v > 0 ? '+' : sign && v < 0 ? '-' : '') + fmtMoney(sign ? Math.abs(v) : v, st.ccy);
+    const pl = placeObj(key), rec = pl && pl.obj.reconciled;
+    const tabs = stmtPlaces(key);
+    // The same day, amount and name twice: often a payment added twice (Apple Pay + the statement).
+    const sig = x => `${x.date}|${x.delta}|${String(x.tx.comment || '').trim().toLowerCase()}`, seen = {};
+    st.rows.forEach(x => { seen[sig(x)] = (seen[sig(x)] || 0) + 1; });
+    const shown = p.all ? st.rows : st.rows.slice(0, 60);
+    const real = parseFloat(String(p.real).replace(/\s/g, '').replace(',', '.'));
+    const diff = isFinite(real) ? balR2(real - st.value) : null;
+    const row = x => `<div class="st-row ${x.correction ? 'st-corr' : ''}" onclick="closeModal();openTxForm('${x.tx.id}')" title="Open it">
+        <span class="st-day">${escHtml(shortDay(x.date))}</span>
+        <span class="st-what"><b>${escHtml(x.correction ? 'Correction · not explained' : (x.tx.comment || x.tx.type))}</b>${x.correction ? '<span class="dim">Money no transaction explains</span>' : x.tx.type === 'transfer' ? `<span class="dim">${escHtml((x.delta < 0 ? '→ ' + (x.tx.toLabel || '') : '← ' + (x.tx.fromLabel || '')).trim())}</span>` : ''}${seen[sig(x)] > 1 ? '<span class="st-flag">Twice?</span>' : ''}${rec && x.date <= rec.date ? `<span class="st-ok" title="Matched the bank on ${escHtml(shortDay(rec.date))}">${ic('check', 12)}</span>` : ''}</span>
+        <span class="st-amt num ${x.delta > 0 ? 'positive' : ''}">${m(x.delta, true)}</span>
+        <span class="st-bal num dim">${m(x.after)}</span></div>`;
+    return `${head('Statement · ' + escHtml(st.name))}
+      ${tabs.length > 1 ? `<div class="st-tabs">${tabs.map(t => `<button class="tx-chip ${t.ref === key ? 'on' : ''}" onclick="ui.modal.payload.ref='${t.ref}';ui.modal.payload.all=false;render()">${escHtml(t.name)}</button>`).join('')}</div>` : ''}
+      <div class="st-head">
+        <div><div class="eyebrow">Trackr</div><b class="num">${m(st.value)}</b></div>
+        <div><div class="eyebrow">Started</div><span class="num">${m(st.opening)}</span> <span class="dim">on ${escHtml(shortDay(st.start))}</span></div>
+        <div><div class="eyebrow">Not explained</div>${st.corrections.n ? `<span class="num">${st.corrections.in ? '+' + fmtMoney(st.corrections.in, st.ccy) : ''}${st.corrections.in && st.corrections.out ? ' ' : ''}${st.corrections.out ? '-' + fmtMoney(st.corrections.out, st.ccy) : ''}</span> <span class="dim">(${st.corrections.n})</span>` : '<span class="dim">nothing</span>'}</div>
+      </div>
+      <div class="st-check">
+        <label class="field" style="margin:0;flex:1;"><span class="label-text">What ${escHtml(st.name)} shows in the bank app now${st.kind === 'acc' ? ' (without pockets)' : ''}</span><input id="st-real" inputmode="decimal" placeholder="${escHtml(String(st.value))}" value="${escHtml(p.real)}" oninput="ui.modal.payload.real=this.value" onchange="render()"></label>
+        <button class="btn" onclick="ui.modal.payload.real=document.getElementById('st-real').value;render()">Compare</button>
+      </div>
+      ${diff == null ? (rec ? `<div class="st-note">${ic('check', 13)} Matched the bank on ${escHtml(shortDay(rec.date))} at ${m(rec.value)}.</div>` : '<div class="st-note dim">Type what the bank app shows and Compare: Trackr tells you if each euro is accounted for.</div>')
+        : Math.abs(diff) < 0.005 ? `<div class="st-note st-match">${ic('check', 14)} <b>It matches.</b> Every euro is accounted for. <button class="btn small" onclick="statementMatched('${key}')">Mark as checked today</button></div>`
+        : `<div class="st-note st-miss"><b>${m(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'} at the bank.</b> ${diff > 0 ? 'Money came in that Trackr doesn\'t have (an income, a refund, a transfer in?)' : 'Money went out that Trackr doesn\'t have (a payment not added yet, a fee?)'}. Look below for a missing line${Object.values(seen).some(n => n > 1) ? ' or one marked Twice?' : ''}, add it in Budget, then compare again.
+          <div style="margin-top:8px;"><button class="btn small" onclick="openBalanceFix('${key}', ${real})">I can't find it: mark ${m(Math.abs(diff))} as not explained</button></div></div>`}
+      <div class="st-list">
+        <div class="st-row st-cols dim"><span>Day</span><span>What</span><span>Amount</span><span>Balance after</span></div>
+        ${shown.map(row).join('') || '<div class="dim" style="padding:10px 0;">No transaction since the start.</div>'}
+        ${st.rows.length > shown.length ? `<button class="btn small" style="margin-top:8px;" onclick="ui.modal.payload.all=true;render()">Show all ${st.rows.length}</button>` : ''}
+        <div class="st-row st-start"><span class="st-day">${escHtml(shortDay(st.start))}</span><span class="st-what"><b>Start</b><span class="dim">what the bank showed that day</span></span><span></span><span class="st-bal num">${m(st.opening)}</span></div>
+      </div>
+      ${st.notCounted.length ? `<details class="st-not"><summary><b>${st.notCounted.length} not counted</b> <span class="dim">· touch this balance but move nothing</span></summary>
+        ${st.notCounted.map(x => `<div class="st-row" onclick="closeModal();openTxForm('${x.tx.id}')"><span class="st-day">${escHtml(shortDay(x.date))}</span><span class="st-what"><b>${escHtml(x.tx.comment || x.tx.type)}</b><span class="dim">${x.why === 'before' ? 'Before the start: already in the starting balance' : 'Its pocket was deleted: link it to another pocket or the main balance'}</span></span><span class="st-amt num">${m(x.delta, true)}</span><span></span></div>`).join('')}
+      </details>` : ''}`;
+  };
+  window.statementMatched = function (key) {
+    const pl = placeObj(key); if (!pl) return;
+    pl.obj.reconciled = { date: todayYmd(), value: balancesNow().values[pl.ref] };
+    ui.modal.payload.real = '';
+    save(); render();
+    if (typeof fxSuccess === 'function') fxSuccess('Matches the bank');
+  };
+  if (window.__palette) window.__palette.push(add => (data.accounts || []).forEach(a => add('Accounts', `Statement · ${a.name}`, 'Every transaction with the balance after it', () => openStatement('acc:' + a.id), 'bank')));
   /* ---- Two devices changed: keep both ---- */
   const mergeable = () => !!(syncState.conflict && balancesFromTx() && syncState.conflict.serverData && syncState.conflict.serverData.settings && syncState.conflict.serverData.settings.balanceModel === 'tx');
   window.syncMergeButtonHtml = (cls, before) => mergeable() ? `<button class="btn ${cls || ''}" onclick="${before || ''}resolveSyncConflictMerge()">Keep both (newest version of each transaction)</button>` : '';

@@ -2967,7 +2967,8 @@ function accountExpandedHtml(acc) {
     <div style="margin-top:18px;padding-top:18px;border-top:1px solid var(--dark-border);">
       ${accountSinceCheckHtml(acc)}
       <div style="margin-bottom:16px;">
-        ${balancesFromTx() ? `<div class="row-flex" style="gap:10px;margin-bottom:6px;"><span style="font-size:12.5px;opacity:.75;flex:1;">Only Budget moves this balance. Bank shows something else?</span><button class="btn small" onclick="openBalanceFix('acc:${acc.id}')">Fix in Budget</button></div>` : `
+        ${balancesFromTx() ? `<div class="row-flex" style="gap:10px;margin-bottom:6px;"><span style="font-size:12.5px;opacity:.75;flex:1;">Only Budget moves this balance. Bank shows something else?</span><button class="btn small primary" onclick="openStatement('acc:${acc.id}')">Statement</button><button class="btn small" onclick="openBalanceFix('acc:${acc.id}')">Fix in Budget</button></div>` : `
+        <div class="row-flex" style="gap:10px;margin-bottom:8px;"><span style="font-size:12.5px;opacity:.75;flex:1;">Balance doesn't follow your bank?</span><button class="btn small" onclick="openStatement('acc:${acc.id}')">Statement</button></div>
         <label class="field"><span class="label-text">${hasPk ? (totalMode ? 'Correct the total (main balance + pockets), as your bank shows it' : 'Correct the main balance (outside pockets), as your bank shows it') : 'Correct the balance, as your bank shows it'}</span>
           <div style="display:flex;gap:8px;">
             <input type="number" step="0.01" id="quickbal-${acc.id}" placeholder="${totalMode ? accountTotal(acc) : acc.balance}" inputmode="decimal">

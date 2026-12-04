@@ -149,3 +149,29 @@ test('balTxSig ignores the stamp and the kept conversion', () => {
   assert.equal(balTxSig({ id: 'a', amount: 1, updatedAt: 'x', fxIn: { acc: 1 } }), balTxSig({ amount: 1, id: 'a' }));
   assert.notEqual(balTxSig({ id: 'a', amount: 1 }), balTxSig({ id: 'a', amount: 2 }));
 });
+
+const { balStatement } = require('../../balances.js');
+test('a statement: start, each move with the balance after it, corrections apart, what moves nothing and why', () => {
+  const doc = {
+    accounts: [{ id: 'rev', name: 'Demo Revolut', currency: 'EUR', balance: 0, openingBalance: 100, openingDate: '2026-12-01', pockets: [{ id: 'v', name: 'Vault', amountSaved: 0, openingAmount: 0, openingDate: '2026-12-01' }] },
+      { id: 'ing', name: 'Demo ING', currency: 'EUR', balance: 0, openingBalance: 500, openingDate: '2026-12-01' }],
+    budgetTransactions: [
+      { id: 't0', type: 'expense', amount: 7, date: '2026-11-30', accountId: 'rev', comment: 'Old coffee' }, // before the start
+      { id: 't1', type: 'expense', amount: 12.5, date: '2026-12-02', accountId: 'rev', comment: 'Demo Shop' },
+      { id: 't2', type: 'transfer', amount: 50, date: '2026-12-02', from: 'acc:ing', to: 'acc:rev', fromLabel: 'Demo ING', toLabel: 'Demo Revolut' },
+      { id: 't3', type: 'transfer', amount: 3, date: '2026-12-03', from: 'acc:rev', to: 'adj:correction', correction: true, comment: 'Balance correction' },
+      { id: 't4', type: 'expense', amount: 9, date: '2026-12-03', accountId: 'rev', pocketId: 'gone', comment: 'Lost pocket' },
+      { id: 't5', type: 'income', amount: 20, date: '2026-12-03', accountId: 'rev', pocketId: 'v', comment: 'Into the vault' },
+    ],
+  };
+  const env = { today: '2026-12-04', linkedAccountId: () => null };
+  const st = balStatement(doc, env, 'acc:rev');
+  assert.deepStrictEqual([st.start, st.opening, st.value], ['2026-12-01', 100, 134.5]);
+  assert.deepStrictEqual(st.rows.map(r => [r.tx.id, r.delta, r.after, r.correction]), [['t3', -3, 134.5, true], ['t2', 50, 137.5, false], ['t1', -12.5, 87.5, false]]);
+  assert.deepStrictEqual(st.corrections, { n: 1, in: 0, out: 3 });
+  assert.deepStrictEqual(st.notCounted.map(r => [r.tx.id, r.why, r.delta]), [['t4', 'pocket', -9], ['t0', 'before', -7]]);
+  // The transfer moved both accounts; the pocket has its own statement.
+  assert.strictEqual(balStatement(doc, env, 'acc:ing').value, 450);
+  assert.deepStrictEqual(balStatement(doc, env, 'pk:rev:v').rows.map(r => r.after), [20]);
+  assert.strictEqual(balStatement(doc, env, 'acc:nope'), null);
+});
