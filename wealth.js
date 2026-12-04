@@ -75,8 +75,8 @@ function goLoanPage() { ui.modal = null; ui.page = 'investments'; ui.investments
 
 function wealthLiabilityRows() {
   const rows = (data.liabilities || []).map(l => ({
-    key: 'l:' + l.id, group: 'l:' + l.id, name: l.name || 'Debt', sub: l.rate ? `${l.rate}% a year` : '', type: l.kind || 'Debt', institution: l.institution || '—',
-    value: toEUR(+l.amount || 0, l.currency || 'EUR'), native: l.currency && l.currency !== 'EUR' ? { amount: +l.amount || 0, currency: l.currency } : null,
+    key: 'l:' + l.id, group: 'l:' + l.id, name: l.name || 'Debt', sub: typeof debtSubText === 'function' ? debtSubText(l) : l.rate ? `${l.rate}% a year` : '', type: l.kind || 'Debt', institution: l.institution || '—',
+    value: toEUR(typeof debtNow === 'function' ? debtNow(l) : +l.amount || 0, l.currency || 'EUR'), native: l.currency && l.currency !== 'EUR' ? { amount: typeof debtNow === 'function' ? debtNow(l) : +l.amount || 0, currency: l.currency } : null,
     cost: null, hist: [], icon: ic('alert', 20), edit: `openLiabilityForm('${l.id}')`, del: `deleteLiability('${l.id}')`, counted: true,
   }));
   if (typeof loanList === 'function') loanList().forEach(L => {
@@ -468,7 +468,7 @@ const LIABILITY_KINDS = ['Credit card', 'Personal loan', 'Student loan', 'Mortga
 function openLiabilityForm(id) { ui.modal = { type: 'liability', payload: { id: id || null } }; render(); }
 window.__modalRenderers.liability = function (p) {
   const l = p.id ? (data.liabilities || []).find(x => x.id === p.id) : null;
-  const v = l || { name: '', institution: '', kind: 'Credit card', amount: '', currency: 'EUR', rate: '', note: '' };
+  const v = l || { name: '', institution: '', kind: 'Credit card', amount: '', currency: 'EUR', rate: '', note: '', monthly: '', payDay: 1, asOf: todayYmd() };
   return `
     <div class="modal-head"><div class="modal-title">${l ? 'Edit debt' : 'Add a debt'}</div><button class="close-x" aria-label="Close" onclick="closeModal()">✕</button></div>
     <div style="font-size:12.5px;opacity:.65;margin-bottom:14px;">What you still owe today. It's taken off your net worth. (Your bank loan is already listed from the Loan page.)</div>
@@ -476,11 +476,15 @@ window.__modalRenderers.liability = function (p) {
       <label class="field span-2"><span class="label-text">Name</span><input id="lb-name" value="${escHtml(v.name)}" placeholder="e.g. Revolut credit card"></label>
       <label class="field"><span class="label-text">Kind</span><select id="lb-kind">${LIABILITY_KINDS.map(k => `<option ${v.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
       <label class="field"><span class="label-text">Lender <span style="opacity:.6;">(optional)</span></span><input id="lb-inst" value="${escHtml(v.institution || '')}" placeholder="e.g. ING"></label>
-      <label class="field"><span class="label-text">Amount owed</span><input id="lb-amount" type="number" step="any" inputmode="decimal" value="${escHtml(String(v.amount))}"></label>
+      <label class="field"><span class="label-text">Amount owed</span><input id="lb-amount" type="number" step="any" inputmode="decimal" value="${escHtml(String(v.amount))}" oninput="debtFormPreview()"></label>
+      <label class="field"><span class="label-text">on</span><input id="lb-asof" type="date" value="${escHtml(v.asOf || (l && l.updatedAt ? String(l.updatedAt).slice(0, 10) : todayYmd()))}" max="${todayYmd()}" onchange="debtFormPreview()"></label>
+      <label class="field"><span class="label-text">You pay each month <span style="opacity:.6;">(optional: then it follows itself)</span></span><input id="lb-monthly" type="number" step="any" min="0" inputmode="decimal" value="${escHtml(String(v.monthly || ''))}" oninput="debtFormPreview()"></label>
+      <label class="field"><span class="label-text">On day</span><input id="lb-payday" type="number" min="1" max="28" step="1" value="${escHtml(String(v.payDay || 1))}" oninput="debtFormPreview()"></label>
       <label class="field"><span class="label-text">Currency</span><select id="lb-ccy">${CURRENCIES.map(c => `<option ${v.currency === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
-      <label class="field"><span class="label-text">Interest rate % a year <span style="opacity:.6;">(optional)</span></span><input id="lb-rate" type="number" step="any" inputmode="decimal" value="${escHtml(String(v.rate || ''))}"></label>
+      <label class="field"><span class="label-text">Interest rate % a year <span style="opacity:.6;">(optional)</span></span><input id="lb-rate" type="number" step="any" inputmode="decimal" value="${escHtml(String(v.rate || ''))}" oninput="debtFormPreview()"></label>
       <label class="field"><span class="label-text">Note <span style="opacity:.6;">(optional)</span></span><input id="lb-note" value="${escHtml(v.note || '')}"></label>
     </div>
+    <div id="lb-preview" class="info-box" style="margin-top:10px;" aria-live="polite">${typeof debtPreviewText === 'function' ? debtPreviewText(v) : ''}</div>
     <div id="lb-err" style="display:none;color:var(--negative);font-size:12.5px;margin-top:8px;"></div>
     <div class="modal-actions">${l ? `<button class="btn ghost" style="margin-right:auto;color:var(--negative);" onclick="closeModal();deleteLiability('${l.id}')">Delete</button>` : ''}<button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn primary" onclick="saveLiability('${l ? l.id : ''}')">Save</button></div>`;
 };
@@ -490,7 +494,9 @@ function saveLiability(id) {
   const err = document.getElementById('lb-err');
   if (!name || isNaN(amount) || amount < 0) { err.textContent = !name ? 'Give it a name.' : 'Type the amount you still owe (0 or more).'; err.style.display = ''; return; }
   const rate = parseFloat(g('lb-rate').replace(',', '.'));
-  const rec = { name, kind: g('lb-kind'), institution: g('lb-inst'), amount, currency: g('lb-ccy'), rate: isNaN(rate) ? null : rate, note: g('lb-note'), updatedAt: new Date().toISOString() };
+  const monthly = parseFloat(g('lb-monthly').replace(',', '.')), payDay = Math.min(28, Math.max(1, parseInt(g('lb-payday'), 10) || 1));
+  const rec = { name, kind: g('lb-kind'), institution: g('lb-inst'), amount, currency: g('lb-ccy'), rate: isNaN(rate) ? null : rate, note: g('lb-note'), updatedAt: new Date().toISOString(),
+    monthly: monthly > 0 ? monthly : null, payDay, asOf: g('lb-asof') || todayYmd() };
   if (!Array.isArray(data.liabilities)) data.liabilities = [];
   if (id) Object.assign(data.liabilities.find(x => x.id === id) || {}, rec);
   else data.liabilities.push(Object.assign({ id: uid('debt') }, rec));
@@ -502,3 +508,18 @@ function deleteLiability(id) {
   data.liabilities = data.liabilities.filter(x => x.id !== id);
   save(); render();
 }
+/* The debt form's line under the fields: what it is today, and when it ends (debts.js). */
+function debtFormRead() {
+  const g = k => (document.getElementById(k) || {}).value || '';
+  const n = k => parseFloat(String(g(k)).replace(',', '.'));
+  return { amount: n('lb-amount') || 0, rate: n('lb-rate') || 0, monthly: n('lb-monthly') || 0, payDay: parseInt(g('lb-payday'), 10) || 1, asOf: g('lb-asof') || todayYmd(), currency: g('lb-ccy') || 'EUR' };
+}
+function debtPreviewText(l) {
+  if (typeof debtAt !== 'function') return '';
+  if (!(+l.monthly > 0)) return 'Without a monthly payment it stays the amount you type. Add one and Trackr follows it: interest each month, then your payment.';
+  const now = debtAt(l, todayYmd()), P = debtPayoff(l, todayYmd()), ccy = l.currency || 'EUR';
+  if (P.months === 0) return 'Paid off by today.';
+  if (P.months == null) return `<span class="negative">${fmtMoney(+l.monthly, ccy)} a month doesn't cover the interest (${fmtMoney(now * (+l.rate || 0) / 1200, ccy)} a month): it never ends.</span>`;
+  return `Owed today: <b>${fmtMoney(now, ccy)}</b> · paid off in ${P.months} month${P.months === 1 ? '' : 's'} (${ymdToDate(P.until).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}) · <b>${fmtMoney(P.interest, ccy)}</b> interest still to pay`;
+}
+function debtFormPreview() { const el = document.getElementById('lb-preview'); if (el) el.innerHTML = debtPreviewText(debtFormRead()); }

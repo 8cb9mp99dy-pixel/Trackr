@@ -55,7 +55,7 @@ if (typeof window !== 'undefined') {
       other = portfolioValue();
       source = 'today';
     }
-    let debts = (data.liabilities || []).reduce((s, l) => s + toEUR(+l.amount || 0, l.currency), 0);
+    let debts = (data.liabilities || []).reduce((s, l) => s + toEUR(typeof debtNow === 'function' ? debtNow(l) : +l.amount || 0, l.currency), 0);
     let loanValue = 0, loanOwed = 0;
     if (withLoan && typeof loanList === 'function' && typeof loanModel === 'function') {
       loanList().forEach(L => {

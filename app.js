@@ -1982,7 +1982,7 @@ function portfolioPL() { return (portfolioValue() - totalBrokerCash() - totalCry
 function portfolioPLPct() { const inv = investedTotal(); return inv ? (portfolioPL() / inv * 100) : 0; }
 // Debts you added by hand (Wealth → Liabilities) are taken off. The bank loan isn't: the money
 // borrowed is invested apart and isn't yours, so neither the loan nor what it bought counts here.
-function manualLiabilitiesTotal() { return (data.liabilities || []).reduce((s, l) => s + toEUR(+l.amount || 0, l.currency || 'EUR'), 0); }
+function manualLiabilitiesTotal() { return (data.liabilities || []).reduce((s, l) => s + toEUR(typeof debtNow === 'function' ? debtNow(l) : +l.amount || 0, l.currency || 'EUR'), 0); }
 /* Things you own (things.js: a car, a computer) count too, losing value each day. */
 function netWorthTotal() { return bankTotal() + portfolioValue() - manualLiabilitiesTotal() + (typeof thingsTotal === 'function' ? thingsTotal() : 0); }
 
