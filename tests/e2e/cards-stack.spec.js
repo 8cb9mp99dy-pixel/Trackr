@@ -22,6 +22,7 @@ const twoTone = (page, a, b, w, h) => page.evaluate(([a, b, w, h]) => new Promis
 
 test('the cards sit at the top of Budget; tapping the front one opens its details', async ({ page }) => {
   const errors = await openApp(page);
+  await page.evaluate(() => { data.settings.cardsView = 'swipe'; }); // these check the swipe view
   await threeCards(page);
   await expect(page.locator('.page .cw-track .cw-card')).toHaveCount(3);
   await expect(page.locator('.cw-detail')).toBeHidden();
@@ -50,6 +51,7 @@ test('the cards sit at the top of Budget; tapping the front one opens its detail
 
 test('right-click or a long press opens the menu: copy the look, unlink, delete with undo', async ({ page }) => {
   const errors = await openApp(page);
+  await page.evaluate(() => { data.settings.cardsView = 'swipe'; }); // these check the swipe view
   await threeCards(page);
   await page.locator('.cw-card').first().click({ button: 'right' });
   await expect(page.locator('.cw-menu')).toBeVisible();
@@ -77,6 +79,7 @@ test('right-click or a long press opens the menu: copy the look, unlink, delete 
 
 test('Arrange: drag a card to a new place, the order is saved', async ({ page }) => {
   const errors = await openApp(page);
+  await page.evaluate(() => { data.settings.cardsView = 'swipe'; }); // these check the swipe view
   await threeCards(page);
   await page.getByRole('button', { name: 'Arrange' }).click();
   await expect(page.locator('.cw-mini')).toHaveCount(3);
@@ -95,6 +98,7 @@ test('Arrange: drag a card to a new place, the order is saved', async ({ page })
 
 test('crop a card out of a screenshot: card-shaped, kept like a photo, text readable', async ({ page }) => {
   const errors = await openApp(page);
+  await page.evaluate(() => { data.settings.cardsView = 'swipe'; }); // these check the swipe view
   await threeCards(page);
   await page.evaluate(() => openCardForm('c3'));
   await page.locator('.cf-from input[type=file]').first().setInputFiles(await twoTone(page, '#f4f4f4', '#e0e0e0', 1170, 2532));
@@ -114,6 +118,7 @@ test('crop a card out of a screenshot: card-shaped, kept like a photo, text read
 
 test('take the colours of a screenshot: a gradient you can still change', async ({ page }) => {
   const errors = await openApp(page);
+  await page.evaluate(() => { data.settings.cardsView = 'swipe'; }); // these check the swipe view
   await threeCards(page);
   await page.evaluate(() => openCardForm('c3'));
   await page.locator('.cf-from input[type=file]').nth(1).setInputFiles(await twoTone(page, '#1a2b6d', '#ff6a00', 400, 300));
@@ -130,6 +135,7 @@ test('take the colours of a screenshot: a gradient you can still change', async 
 
 test('a card number longer than 4 digits can never be typed or kept', async ({ page }) => {
   const errors = await openApp(page);
+  await page.evaluate(() => { data.settings.cardsView = 'swipe'; }); // these check the swipe view
   await threeCards(page);
   await page.evaluate(() => openCardForm('c3'));
   await page.locator('#cf-last4').pressSequentially('12345678');

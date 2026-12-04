@@ -15,6 +15,11 @@
  *   colors: [from, to] for gradient; photoInk: '#fff' | '#111', the text colour that reads on the image
  *   link: 'acc:<id>' | 'pk:<accountId>:<pocketId>' | ''
  * The order of data.cards is the order on screen.
+ * Three ways to show them (4 Dec 2026, the user's choice: A with C a button away), a button at the
+ * top (`data.settings.cardsView`): Stack (the default: like a wallet, tap a card and it rises, its
+ * details below), Grid (every card small, at a glance), Swipe (the carousel).
+ * Network logos: a PNG you import once per network (`data.settings.cardNetworkLogos[network]`, a
+ * small data: URL, at most 240 × 96) shows at the bottom of every card of that network.
  * cardLast4(), cardInk(), cardTilt(), cardCropRect(), cardPalette(), cardGradient() and
  * cardPhotoInk() are pure (Node-tested). */
 const CARD_FINISHES = [['black', 'Black'], ['graphite', 'Graphite'], ['silver', 'Silver'], ['white', 'White'], ['color', 'Your colour'], ['gradient', 'Gradient'], ['photo', 'Your image']];
@@ -127,7 +132,8 @@ if (typeof module !== 'undefined' && module.exports) {
     const a = (c.link || '').startsWith('acc:') ? accountById(c.link.slice(4)) : (c.link || '').startsWith('pk:') ? (pocketByRef(c.link) || {}).a : null;
     return (a && a.logoKind === 'image' && a.logo) || builtinLogoFor(c.bank || '') || '';
   }
-  const mark = net => (net === 'mastercard' ? '<span class="cw-mc" aria-label="Mastercard"><i></i><i></i></span>' : net ? `<span class="cw-net">${escHtml((CARD_NETWORKS.find(n => n[0] === net) || ['', ''])[1])}</span>` : '');
+  const netLogo = net => { const m = (data.settings && data.settings.cardNetworkLogos) || {}; return net && typeof m[net] === 'string' && /^data:image\/(png|webp|jpeg);base64,/.test(m[net]) ? m[net] : ''; };
+  const mark = net => (netLogo(net) ? `<img class="cw-netlogo" src="${netLogo(net)}" alt="${escHtml((CARD_NETWORKS.find(n => n[0] === net) || ['', ''])[1])}">` : net === 'mastercard' ? '<span class="cw-mc" aria-label="Mastercard"><i></i><i></i></span>' : net ? `<span class="cw-net">${escHtml((CARD_NETWORKS.find(n => n[0] === net) || ['', ''])[1])}</span>` : '');
   const wave = '<svg class="cw-wave" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6.5a6 6 0 0 1 0 7M9.5 4.5a9.5 9.5 0 0 1 0 11M13 2.5a13 13 0 0 1 0 15"/></svg>';
   const safeColor = (v, d) => (cardRgb(v) ? v : d);
   function faceStyle(c) {
@@ -175,7 +181,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const row = m => `<${m.id ? `button type="button" onclick="openTxForm('${escHtml(m.id)}')"` : 'div'} class="cw-d-row"><span>${escHtml(shortDay(m.date))} · ${escHtml(m.text)}</span><b class="num">${fmtEurFirst(m, m.amount >= 0 ? '+' : '−')}</b></${m.id ? 'button' : 'div'}>`;
     return `<div class="cw-d-head">
         <div><div class="eyebrow">${escHtml([c.type, place ? `${place.name} · ${place.sub}` : 'Not linked'].filter(Boolean).join(' · '))}</div></div>
-        <div class="cw-d-actions"><button class="btn small" onclick="openCardForm('${escHtml(c.id)}')">${ic('edit', 14)} Edit</button><button class="btn small ghost" aria-label="Close the details" onclick="cardTap(ui.cardIndex || 0)">✕</button></div>
+        <div class="cw-d-actions"><button class="btn small" onclick="openCardForm('${escHtml(c.id)}')">${ic('edit', 14)} Edit</button><button class="btn small ghost" aria-label="Close the details" onclick="cardClose()">✕</button></div>
       </div>
       ${place ? `<div class="cw-d-cols">
         <div><div class="tx-label">Recent</div>${moves.length ? moves.map(row).join('') : '<div class="dim">Nothing yet.</div>'}</div>
@@ -183,15 +189,71 @@ if (typeof module !== 'undefined' && module.exports) {
       </div>` : `<div class="dim">Link it to an account or a pocket: its moves then show here. <button class="link-btn" onclick="openCardForm('${escHtml(c.id)}')">Link it</button></div>`}`;
   }
   /* ---- The carousel ---- */
+  const cardsView = () => { const v = data.settings && data.settings.cardsView; return v === 'grid' || v === 'swipe' ? v : 'stack'; };
+  window.setCardsView = function (v) { data.settings.cardsView = v; ui.cardFlip = null; save(); render(); };
+  window.cardClose = function () {
+    if (cardsView() === 'swipe') return cardTap(ui.cardIndex || 0);
+    ui.cardFlip = null; render();
+  };
+  const viewSwitch = n => (n ? `<div class="seg-row cw-views" role="group" aria-label="Show the cards as">${[['stack', 'Stack'], ['grid', 'Grid'], ['swipe', 'Swipe']].map(([k, l]) => `<button class="seg ${cardsView() === k ? 'on' : ''}" onclick="setCardsView('${k}')">${l}</button>`).join('')}</div>` : '');
+  const cardAttrs = (c, i, go) => `role="button" tabindex="0" aria-label="${escHtml((c.bank || c.name || 'Card') + (c.last4 ? ' ending ' + c.last4 : ''))}" aria-expanded="${ui.cardFlip === c.id}" onclick="${go}" oncontextmenu="cardMenu(event,${i})" onpointerdown="cardPress(event,${i})" onpointerup="cardPressEnd()" onpointercancel="cardPressEnd()" onpointerleave="cardPressEnd()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();${go};}"`;
+  /* Stack: like a wallet. Each card shows its top; the one you tap rises to the top, the others
+     fold under it, and its details open beside (computer) or below (phone). */
+  const STEP = 54, FOLD = 12;
+  function stackHtml(cards) {
+    const sel = cards.findIndex(c => c.id === ui.cardFlip);
+    const order = sel >= 0 ? [sel].concat(cards.map((c, i) => i).filter(i => i !== sel)) : cards.map((c, i) => i);
+    return `<div class="cw-stack-wrap ${sel >= 0 ? 'has-sel' : ''}">
+      <div class="cw-stack" style="height:calc(var(--cw-h) + ${sel < 0 ? (cards.length - 1) * STEP : cards.length > 1 ? 14 + Math.max(0, cards.length - 2) * FOLD + 46 : 0}px);" data-sel="${sel}">
+        ${cards.map((c, i) => {
+          const k = order.indexOf(i);
+          const y = sel < 0 ? k * STEP : k === 0 ? 0 : `calc(var(--cw-h) + 14px + ${(k - 1) * FOLD}px)`;
+          return `<div class="cw-sk ${i === sel ? 'on' : ''} ${sel >= 0 && i !== sel ? 'folded' : ''}" style="--y:${typeof y === 'number' ? y + 'px' : y};z-index:${sel >= 0 ? (i === sel ? 50 : 40 - k) : k + 1};" ${cardAttrs(c, i, `cardStackTap(${i})`)}>${cardFrontHtml(c)}</div>`;
+        }).join('')}
+      </div>
+      <div class="cw-detail cw-stack-detail" ${sel >= 0 ? '' : 'hidden'}>${sel >= 0 ? cardDetailHtml(cards[sel]) : ''}</div>
+    </div>
+    ${sel < 0 ? '<div class="dim cw-hint">Tap a card: it rises and its moves show. Long-press (right-click) for more.</div>' : ''}`;
+  }
+  window.cardStackTap = function (i) {
+    if (pressed) { pressed = false; return; }
+    const c = list()[i]; if (!c) return;
+    // The cards glide to their new places (FLIP: measure, redraw, play the difference; transform only).
+    const before = {};
+    document.querySelectorAll('.cw-sk').forEach((el, k) => { before[k] = el.getBoundingClientRect().top; });
+    ui.cardFlip = ui.cardFlip === c.id ? null : c.id;
+    render();
+    if (reduced()) return;
+    document.querySelectorAll('.cw-sk').forEach((el, k) => {
+      if (before[k] == null || !el.animate) return;
+      const dy = before[k] - el.getBoundingClientRect().top;
+      if (Math.abs(dy) > 1) el.animate([{ transform: `translateY(calc(var(--y) + ${dy}px))` }, { transform: 'translateY(var(--y))' }], { duration: 380, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    });
+  };
+  /* Grid: every card small, at a glance; tap one for its details under the grid. */
+  function gridHtml(cards) {
+    const sel = cards.find(c => c.id === ui.cardFlip);
+    return `<div class="cw-grid">${cards.map((c, i) => `<div class="cw-gcard ${sel && sel.id === c.id ? 'on' : ''}" ${cardAttrs(c, i, `cardStackTap(${i})`)}>${cardFrontHtml(c)}</div>`).join('')}
+      <button class="cw-gadd" onclick="openCardForm()">${ic('plus', 16)} Add a card</button></div>
+      <div class="cw-detail" ${sel ? '' : 'hidden'}>${sel ? cardDetailHtml(sel) : ''}</div>`;
+  }
   window.cardsHtml = function () {
     const cards = list(), at = Math.min(ui.cardIndex || 0, Math.max(0, cards.length - 1));
+    const view = cardsView();
+    if (cards.length && !ui.cardArrange && view !== 'swipe') {
+      return `<section class="cw cw-v-${view}" aria-label="Your cards">
+        <div class="cw-head"><div class="eyebrow">Your cards · ${cards.length}</div>
+          <div class="cw-nav">${viewSwitch(cards.length)}${cards.length > 1 ? `<button class="btn small ghost" onclick="cardArrange(true)">Arrange</button>` : ''}<button class="btn small" onclick="openCardForm()">${ic('plus', 14)} Add a card</button></div></div>
+        ${view === 'grid' ? gridHtml(cards) : stackHtml(cards)}
+      </section>`;
+    }
     const open = cards.find(c => c.id === ui.cardFlip);
     const slot = (c, i) => `<div class="cw-slot"><div class="cw-card" role="button" tabindex="${i === at ? 0 : -1}" aria-label="${escHtml((c.bank || c.name || 'Card') + (c.last4 ? ' ending ' + c.last4 : ''))}" aria-expanded="${ui.cardFlip === c.id}" onclick="cardTap(${i})" oncontextmenu="cardMenu(event,${i})" onpointerdown="cardPress(event,${i})" onpointerup="cardPressEnd()" onpointercancel="cardPressEnd()" onkeydown="if(event.key==='Enter'){event.preventDefault();cardTap(${i});}" onpointermove="cardHover(event,this)" onpointerleave="cardHover(null,this);cardPressEnd()"><div class="cw-inner ${ui.cardFlip === c.id ? 'flipped' : ''}">${cardFrontHtml(c)}${cardBackHtml(c)}</div></div></div>`;
     const arrange = ui.cardArrange && cards.length > 1;
     return `<section class="cw" aria-label="Your cards">
       <div class="cw-head"><div class="eyebrow">Your cards${cards.length ? ` · ${cards.length}` : ''}</div>
         <div class="cw-nav">${arrange ? `<button class="btn small primary" onclick="cardArrange(false)">Done</button>`
-          : `${cards.length > 1 ? `<button class="cw-arrow" aria-label="Previous card" onclick="cardGo(-1)">${ic('chevronLeft', 16)}</button><button class="cw-arrow" aria-label="Next card" onclick="cardGo(1)">${ic('chevronRight', 16)}</button><button class="btn small ghost" onclick="cardArrange(true)">Arrange</button>` : ''}<button class="btn small" onclick="openCardForm()">${ic('plus', 14)} Add a card</button>`}</div></div>
+          : `${viewSwitch(cards.length)}${cards.length > 1 ? `<button class="cw-arrow" aria-label="Previous card" onclick="cardGo(-1)">${ic('chevronLeft', 16)}</button><button class="cw-arrow" aria-label="Next card" onclick="cardGo(1)">${ic('chevronRight', 16)}</button><button class="btn small ghost" onclick="cardArrange(true)">Arrange</button>` : ''}<button class="btn small" onclick="openCardForm()">${ic('plus', 14)} Add a card</button>`}</div></div>
       ${arrange ? `<div class="dim cw-hint">Drag the cards into your order.</div><div class="cw-arrange">${cards.map(c => `<div class="cw-mini" data-id="${escHtml(c.id)}">${cardFrontHtml(c)}</div>`).join('')}</div>`
         : cards.length ? `<div class="cw-track" tabindex="-1" onscroll="cardsScroll(this)" onkeydown="if(event.key==='ArrowLeft')cardGo(-1);if(event.key==='ArrowRight')cardGo(1)">${cards.map(slot).join('')}</div>
         ${cards.length > 1 ? `<div class="cw-dots">${cards.map((c, i) => `<i class="${i === at ? 'on' : ''}"></i>`).join('')}</div>` : ''}
@@ -381,6 +443,9 @@ if (typeof module !== 'undefined' && module.exports) {
       <label class="field"><span class="label-text">Last 4 digits <span style="opacity:.6;">(optional. Never your full number, the expiry or the code on the back)</span></span><input id="cf-last4" inputmode="numeric" autocomplete="off" value="${escHtml(p.last4)}" placeholder="1234" oninput="cardDigits(this)"></label>
       <div class="tx-label">Network</div>
       <div class="tx-chips">${CARD_NETWORKS.map(([v, l]) => chip(p.network === v, `cardPick('network','${v}')`, l)).join('')}</div>
+      ${p.network ? `<div class="cf-netlogo">${netLogo(p.network) ? `<img src="${netLogo(p.network)}" alt="">` : ''}<span class="dim">${netLogo(p.network) ? `Your ${escHtml((CARD_NETWORKS.find(n => n[0] === p.network) || ['', ''])[1])} logo, on every card of this network.` : `Your own ${escHtml((CARD_NETWORKS.find(n => n[0] === p.network) || ['', ''])[1])} logo: import a PNG (a transparent background looks best).`}</span>
+        <label class="btn small">${ic('photo', 14)} ${netLogo(p.network) ? 'Change' : 'Import PNG'}<input type="file" accept="image/png,image/webp,image/svg+xml,image/jpeg" hidden onchange="cardNetLogoFile('${escHtml(p.network)}', this.files);this.value=''"></label>
+        ${netLogo(p.network) ? `<button class="btn small ghost" onclick="cardNetLogoRemove('${escHtml(p.network)}')">Remove</button>` : ''}</div>` : ''}
       <div class="tx-label" style="margin-top:12px;">Look</div>
       <div class="tx-chips">${CARD_FINISHES.map(([v, l]) => chip(p.finish === v, `cardPick('finish','${v}')`, l)).join('')}</div>
       <div class="cf-from">${pick('cardCropFile', 'Crop a card from a screenshot or picture')}${pick('cardColorsFile', 'Take the colours of a screenshot')}</div>
@@ -409,6 +474,27 @@ if (typeof module !== 'undefined' && module.exports) {
     const g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height);
     return g.getImageData(0, 0, c.width, c.height).data;
   }
+  /* A network logo you import: shrunk to at most 240 × 96 (its shape kept, transparency kept), kept as
+     a small PNG in your data so every device shows it. */
+  window.cardNetLogoFile = async function (net, files) {
+    const f = files && files[0]; if (!f || !CARD_NETWORKS.some(n => n[0] === net && n[0])) return;
+    try {
+      const img = await imageLoadFile(f);
+      const w = img.naturalWidth || img.width || 240, h = img.naturalHeight || img.height || 96;
+      const k = Math.min(1, 240 / w, 96 / h);
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const url = c.toDataURL('image/png');
+      if (url.length > 120000) { alert('That picture is too detailed for a logo. Try a simpler PNG.'); return; }
+      data.settings.cardNetworkLogos = Object.assign({}, data.settings.cardNetworkLogos, { [net]: url });
+      save(); render();
+    } catch (e) { alert(e.message || String(e)); }
+  };
+  window.cardNetLogoRemove = function (net) {
+    const m = Object.assign({}, data.settings.cardNetworkLogos); delete m[net];
+    data.settings.cardNetworkLogos = m; save(); render();
+  };
   window.cardColorsFile = async function (files) {
     const f = files && files[0]; if (!f) return;
     try {

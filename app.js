@@ -446,6 +446,8 @@ function defaultData() {
       budgetLayout: { sections: [], charts: [] }, // budget-live.js: your order of the Budget page
       newNav: false, // the beta's switch, no longer read (nav.js)
       showPocketMoves: false, // Budget: list moves between the pockets of one account (never in the totals)
+      cardsView: 'stack', // Your cards: 'stack' (like a wallet, the default since 4 Dec 2026) | 'grid' | 'swipe' (the carousel)
+      cardNetworkLogos: {}, // network → a small PNG you imported (data: URL), shown at the bottom of every card of that network
       mainAccountId: null, // the account new incomes / expenses use by default (Accounts → an account → Main account)
       sageHidden: false, // unused since Sage was removed (24 Oct 2026); kept so old documents keep their shape
       payday: null, // day of the month the salary arrives (spend.js); null = guessed from the biggest recurring income
