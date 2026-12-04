@@ -50,3 +50,12 @@ test('the chart filter: a category, or the transactions without a known one', ()
   assert.ok(txInCategory({ type: 'expense' }, 'expense', null, known));
   assert.ok(!txInCategory({ type: 'expense', categoryId: 'c1' }, 'expense', null, known));
 });
+
+test('budgetDayShades: nothing spent is 0, then four steps by quartile', () => {
+  const { budgetDayShades } = require('../../budget-live.js');
+  const s = budgetDayShades({ a: 0, b: 1, c: 2, d: 3, e: 4, f: 100 });
+  assert.strictEqual(s.a, 0);
+  assert.ok(s.b >= 1 && s.b <= s.c && s.c <= s.d && s.d <= s.f);
+  assert.strictEqual(s.f, 4);
+  assert.deepStrictEqual(budgetDayShades({}), {});
+});

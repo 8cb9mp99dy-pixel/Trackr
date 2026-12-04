@@ -3389,6 +3389,7 @@ function budgetTransactionsTab() {
   const filtered = !!ui.txCatFilter;
   const parts = {
     months: budgetTimelineHtml(m),
+    glance: typeof budgetGlanceHtml === 'function' ? budgetGlanceHtml(m) : '',
     summary: `
     <div class="card bt-summary">
       <div class="drill" onclick="drillMonth('in')"><div class="eyebrow">In</div><b class="positive">${fmtMoney(income)}</b></div>

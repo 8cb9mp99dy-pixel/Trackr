@@ -68,10 +68,10 @@ test('Arrange: move a part of the page; the order is saved with your data; usual
   const errors = await openApp(page);
   await goPage(page, 'budget');
   await page.getByRole('button', { name: 'Layout', exact: true }).click();
-  await expect(page.locator('.ba-list[data-kind="sections"] .ba-row')).toHaveCount(7);
+  await expect(page.locator('.ba-list[data-kind="sections"] .ba-row')).toHaveCount(8);
   await page.getByRole('button', { name: 'Move Transactions up' }).click();
   expect(await page.evaluate(() => data.settings.budgetLayout.sections.slice(-2))).toEqual(['list', 'charts']);
-  // Drag Months (first) below In, out, balance.
+  // Drag Months (first) below Month at a glance.
   await expect.poll(() => page.evaluate(() => !!(window.Sortable && document.querySelector('.ba-list').sortable && document.querySelector('.ba-list').sortable.option))).toBe(true);
   const h = page.locator('.ba-list[data-kind="sections"] .ba-row').first().locator('.ba-h');
   const to = await page.locator('.ba-list[data-kind="sections"] .ba-row').nth(1).boundingBox();
@@ -80,10 +80,10 @@ test('Arrange: move a part of the page; the order is saved with your data; usual
   await page.mouse.down();
   for (let i = 1; i <= 10; i++) await page.mouse.move(from.x + from.width / 2, from.y + (to.y + to.height - from.y) * i / 10);
   await page.mouse.up();
-  await expect.poll(() => page.evaluate(() => budgetLayout('sections').slice(0, 2))).toEqual(['summary', 'months']);
+  await expect.poll(() => page.evaluate(() => budgetLayout('sections').slice(0, 2))).toEqual(['glance', 'months']);
   await page.getByRole('button', { name: 'Done' }).click();
-  const order = await page.evaluate(() => Array.from(document.querySelectorAll('.page .bt.card, .page .bt-summary')).map(el => el.classList.contains('bt-summary') ? 'summary' : 'months'));
-  expect(order).toEqual(['summary', 'months']);
+  const order = await page.evaluate(() => Array.from(document.querySelectorAll('.page .bt.card, .page .bg3')).map(el => el.classList.contains('bg3') ? 'glance' : 'months'));
+  expect(order).toEqual(['glance', 'months']);
   await page.evaluate(() => { openBudgetArrange(); budgetLayoutReset(); });
   expect(await page.evaluate(() => budgetLayout('sections')[0])).toBe('months');
   expect(errors).toEqual([]);

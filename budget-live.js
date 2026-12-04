@@ -11,9 +11,13 @@
  *  - Tap a slice or a line of the category charts: the list shows that category only (a chip
  *    takes the filter off). Tap a month's bars to open that month.
  *  - The month slides in the way you went; budget bars grow in. Still under reduced motion.
+ *  - Month at a glance (4 Dec 2026, the user's mix of the three options): Flow (in → out → kept,
+ *    where it went, the biggest change, the next bill), Envelopes (what's left per category: its
+ *    budget if it has one, else against its usual month) and Calendar (darker = more spent; tap a
+ *    day). Side by side on a computer, swiped on a phone. `budgetDayShades` is pure.
  * Nothing here deletes anything.
  */
-const BUDGET_SECTIONS = [['months', 'Months'], ['summary', 'In, out, balance'], ['budgets', 'Budgets'], ['review', 'To review'], ['actions', 'Add, import, export'], ['charts', 'Charts'], ['list', 'Transactions']];
+const BUDGET_SECTIONS = [['months', 'Months'], ['glance', 'Month at a glance'], ['summary', 'In, out, balance'], ['budgets', 'Budgets'], ['review', 'To review'], ['actions', 'Add, import, export'], ['charts', 'Charts'], ['list', 'Transactions']];
 const BUDGET_CHARTS = [['category', 'By category'], ['invested', 'Invested'], ['trend', 'Spending trend'], ['cashflow', 'Income vs expenses']];
 
 /* Your order: the ids you saved that still exist, then any new part in its usual place. */
@@ -61,8 +65,18 @@ function txInCategory(t, kind, id, known) {
   return own === (id || null);
 }
 
+/* Spending per day → a shade 0..4 (0 = nothing), by quartile of the days that had spending. */
+function budgetDayShades(byDay) {
+  const vals = Object.values(byDay || {}).filter(v => v > 0).sort((a, b) => a - b);
+  const q = p => vals[Math.min(vals.length - 1, Math.floor(p * vals.length))];
+  const cuts = vals.length ? [q(0.25), q(0.5), q(0.75)] : [];
+  const out = {};
+  Object.keys(byDay || {}).forEach(d => { const v = byDay[d]; out[d] = !(v > 0) ? 0 : v <= cuts[0] ? 1 : v <= cuts[1] ? 2 : v <= cuts[2] ? 3 : 4; });
+  return out;
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { layoutOrder, moveId, swipeMonthStep, parseAmountInput, txInCategory, BUDGET_SECTIONS, BUDGET_CHARTS };
+  module.exports = { layoutOrder, moveId, swipeMonthStep, parseAmountInput, txInCategory, budgetDayShades, BUDGET_SECTIONS, BUDGET_CHARTS };
 } else {
   const reduced = () => typeof motionReduced === 'function' && motionReduced();
 
@@ -259,6 +273,79 @@ if (typeof module !== 'undefined' && module.exports) {
   window.budgetFilterTxs = function (txs) {
     const f = ui.txCatFilter;
     return f ? txs.filter(t => txInCategory(t, f.kind, f.id, knownCat(f.kind))) : txs;
+  };
+  /* ---- Month at a glance (4 Dec 2026) ---- */
+  window.budgetGlanceHtml = function (m) {
+    const ym = dateToYmd(m).slice(0, 7), today = todayYmd();
+    const inc = monthIncome(m), out = monthExpenses(m), kept = inc - out;
+    const segs = categorySpendingSegments(m, 'expense').filter(x => x.value > 0);
+    const prev = new Date(m.getFullYear(), m.getMonth() - 1, 1);
+    const prevBy = {}; categorySpendingSegments(prev, 'expense').forEach(x => { prevBy[x.id || 'u'] = x.value; });
+    // The biggest change against last month (at least €10 either way, so pennies don't win).
+    const changes = segs.map(x => ({ x, d: x.value - (prevBy[x.id || 'u'] || 0), p: prevBy[x.id || 'u'] ? (x.value - prevBy[x.id || 'u']) / prevBy[x.id || 'u'] * 100 : null })).filter(c => Math.abs(c.d) >= 10).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
+    const big = changes[0];
+    const nextBill = (typeof activeRecurringSeries === 'function' ? activeRecurringSeries() : []).find(x => x.model && x.model.type === 'expense' && x.next >= today);
+    const daysTo = d => Math.round((ymdToDate(d) - ymdToDate(today)) / 864e5);
+    const flow = `<div class="bg-panel bg-flow">
+      <div class="eyebrow">Flow</div>
+      <div class="bg-io">
+        <button class="bg-box in" onclick="drillMonth('in')"><span>In</span><b>${fmtMoney(inc)}</b></button><span class="bg-arrow" aria-hidden="true">→</span>
+        <button class="bg-box out" onclick="drillMonth('out')"><span>Out</span><b>${fmtMoney(out)}</b></button><span class="bg-arrow" aria-hidden="true">→</span>
+        <button class="bg-box kept ${kept < 0 ? 'neg' : ''}" onclick="drillMonth('net')"><span>Kept</span><b class="${kept < 0 ? 'negative' : ''}">${kept < 0 ? '−' : ''}${fmtMoney(Math.abs(kept))}</b></button>
+      </div>
+      ${segs.length ? `<div class="bg-split" role="img" aria-label="Where it went">${segs.slice(0, 8).map(x => `<button style="flex:${x.value};background:${x.color}" title="${escHtml(x.label)} · ${fmtMoney(x.value)}" aria-label="${escHtml(x.label)}" onclick="budgetFilterCat('expense', ${x.id ? `'${x.id}'` : 'null'})"></button>`).join('')}</div>
+        <div class="bg-leg">${segs.slice(0, 4).map(x => `<span><i style="background:${x.color}"></i>${escHtml(x.label)}</span>`).join('')}${segs.length > 4 ? `<span class="dim">+${segs.length - 4}</span>` : ''}</div>` : '<div class="dim bg-none">Nothing spent yet.</div>'}
+      <div class="bg-facts">
+        ${big ? `<button onclick="budgetFilterCat('expense', ${big.x.id ? `'${big.x.id}'` : 'null'})"><span>Biggest change</span><b class="${big.d > 0 ? 'negative' : 'positive'}">${escHtml(big.x.label)} ${big.p != null ? `${big.d > 0 ? '+' : '−'}${Math.abs(big.p).toFixed(0)}%` : 'new'}</b></button>` : ''}
+        ${nextBill ? `<button onclick="setBudgetTab('recurring')"><span>Next bill</span><b>${escHtml(nextBill.model.comment || 'Bill')} · ${daysTo(nextBill.next) === 0 ? 'today' : daysTo(nextBill.next) === 1 ? 'tomorrow' : `in ${daysTo(nextBill.next)} days`}</b></button>` : ''}
+      </div>
+    </div>`;
+    // Envelopes: a budget when there is one, else this month against the usual (the last 3 months).
+    const usual = {};
+    [1, 2, 3].forEach(k => categorySpendingSegments(new Date(m.getFullYear(), m.getMonth() - k, 1), 'expense').forEach(x => { usual[x.id || 'u'] = (usual[x.id || 'u'] || 0) + x.value / 3; }));
+    const env = (data.categories.expense || []).map(c => {
+      const st = typeof budgetStatus === 'function' ? budgetStatus(c.id, m) : null;
+      const spent = (segs.find(x => x.id === c.id) || {}).value || 0;
+      const aim = st ? st.limit : usual[c.id] || 0;
+      return { c, spent, aim, budget: !!st, pct: aim > 0 ? spent / aim * 100 : spent > 0 ? 100 : 0 };
+    }).filter(e => e.spent > 0 || e.budget).sort((a, b) => (b.budget - a.budget) || b.pct - a.pct).slice(0, 6);
+    const envelopes = `<div class="bg-panel bg-env">
+      <div class="row-flex"><div class="eyebrow">Envelopes</div>${typeof budgetLimitsOn === 'function' && budgetLimitsOn() ? `<button class="link-btn" onclick="setBudgetTab('budgets')">Budgets ${ic('chevronRight', 13)}</button>` : ''}</div>
+      ${env.length ? env.map(e => {
+        const left = e.aim - e.spent, over = e.aim > 0 && left < 0;
+        return `<button class="bg-envrow" onclick="budgetFilterCat('expense','${e.c.id}')">
+          <span class="bg-env-top"><span>${escHtml(e.c.icon || '')} ${escHtml(e.c.name)}</span><span class="${over ? 'negative' : ''}">${e.aim > 0 ? (over ? `${fmtMoney(-left)} over` : `${fmtMoney(left)} left`) : fmtMoney(e.spent)}</span></span>
+          <span class="bg-env-bar"><i style="width:${Math.min(100, e.pct).toFixed(1)}%;background:${over ? 'var(--negative)' : categoryChartColor('expense', e.c.id)}"></i></span>
+          <span class="bg-env-sub">${fmtMoney(e.spent)} of ${e.aim > 0 ? fmtMoney(e.aim) : '—'} ${e.budget ? 'budget' : e.aim > 0 ? 'usual' : ''}</span>
+        </button>`;
+      }).join('') : '<div class="dim bg-none">No spending yet this month.</div>'}
+    </div>`;
+    // Calendar: Monday first; darker = more spent; a tap lists that day.
+    const byDay = {};
+    monthTransactions(m).filter(t => t.type === 'expense').forEach(t => { byDay[t.date] = (byDay[t.date] || 0) + txEUR(t); });
+    const shade = budgetDayShades(byDay);
+    const days = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate(), lead = (new Date(m.getFullYear(), m.getMonth(), 1).getDay() + 6) % 7;
+    const cells = [];
+    for (let i = 0; i < lead; i++) cells.push('<span class="bg-day empty"></span>');
+    for (let d = 1; d <= days; d++) {
+      const ymd = `${ym}-${String(d).padStart(2, '0')}`, v = byDay[ymd] || 0;
+      cells.push(`<button class="bg-day s${shade[ymd] || 0} ${ymd === today ? 'today' : ''} ${ymd > today ? 'future' : ''}" onclick="drillCalendarDay('${ymd}')" aria-label="${d}: ${v ? fmtMoney(v) + ' spent' : 'nothing spent'}" title="${v ? fmtMoney(v) : ''}">${d}</button>`);
+    }
+    const daysSpent = Object.keys(byDay).filter(k => byDay[k] > 0).length, passed = ym < today.slice(0, 7) ? days : ym === today.slice(0, 7) ? +today.slice(8, 10) : 0;
+    const calendar = `<div class="bg-panel bg-cal">
+      <div class="row-flex"><div class="eyebrow">Calendar</div><span class="dim" style="font-size:11.5px;">${passed ? `${Math.max(0, passed - daysSpent)} no-spend day${passed - daysSpent === 1 ? '' : 's'}` : ''}</span></div>
+      <div class="bg-wk">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<span>${x}</span>`).join('')}</div>
+      <div class="bg-grid">${cells.join('')}</div>
+      <div class="bg-cal-key"><span>Less</span>${[0, 1, 2, 3, 4].map(k => `<i class="bg-day s${k}"></i>`).join('')}<span>More</span></div>
+    </div>`;
+    return `<section class="card bg3" aria-label="Month at a glance">
+      <div class="bg3-strip" tabindex="0" onscroll="budgetGlanceScroll(this)">${flow}${envelopes}${calendar}</div>
+      <div class="bg3-dots" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
+    </section>`;
+  };
+  window.budgetGlanceScroll = function (el) {
+    const i = Math.round(el.scrollLeft / Math.max(1, el.clientWidth * 0.86));
+    el.parentElement.querySelectorAll('.bg3-dots i').forEach((d, k) => d.classList.toggle('on', k === i));
   };
   window.budgetFilterCat = function (kind, id) {
     ui.txCatFilter = budgetCatFilterOn(kind, id) ? null : { kind, id: id || null };
