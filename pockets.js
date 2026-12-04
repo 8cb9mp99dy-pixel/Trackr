@@ -6,6 +6,8 @@
  * and "Take out" open a transfer between the pocket and its account's main balance.
  * "Not from a move" is what the pocket holds that no recorded move explains: typed in by hand on
  * the account, or there before you recorded moves. Asked for by the user on 3 Nov 2026.
+ * Clearer since 4 Dec 2026: cards grouped by account, each with its goal in words; the moves list
+ * shows the last 6, then "Show more".
  * pocketRows() and pocketSums() are pure (Node-tested). */
 
 /* The moves that touch any of `refs` (pk:acc:pocket), newest first. sign: +1 into them, −1 out,
@@ -61,25 +63,40 @@ if (typeof module !== 'undefined' && module.exports) {
       <button class="icon-btn-round pkp-del" aria-label="Delete this move" title="Delete" onclick="event.stopPropagation();deleteBudgetTx('${q(t.id)}')">${ic('trash', 15)}</button>
     </div>`;
   }
-  function movesHtml(rows) {
-    if (!rows.length) return '<div class="dim pkp-empty">No moves yet. Put money in or take some out: each move shows here, and you can change it.</div>';
+  /* Short by default (4 Dec 2026, "far too big"): the last few moves, then "Show more". */
+  const MOVES_FIRST = 6, MOVES_MORE = 20;
+  function movesHtml(allRows) {
+    if (!allRows.length) return '<div class="dim pkp-empty">No moves yet. Put money in or take some out: each move shows here, and you can change it.</div>';
+    const limit = ui.pocketsMoves || MOVES_FIRST, rows = allRows.slice(0, limit), more = allRows.length - rows.length;
     const months = [];
     rows.forEach(x => { const k = x.t.date.slice(0, 7); if (!months.length || months[months.length - 1].k !== k) months.push({ k, rows: [] }); months[months.length - 1].rows.push(x); });
     return months.map(m => {
       const s = pocketSums(m.rows);
       return `<div class="pkp-month"><span>${escHtml(monthLabel(new Date(m.k + '-15T12:00:00')))}</span><span class="dim">${s.in ? `+${fmtMoney(s.in)}` : ''}${s.in && s.out ? ' · ' : ''}${s.out ? `−${fmtMoney(s.out)}` : ''}</span></div>
         ${m.rows.map(moveRowHtml).join('')}`;
-    }).join('');
+    }).join('') + (more > 0 ? `<button class="btn small pkp-more" onclick="ui.pocketsMoves=${limit + MOVES_MORE};render()">Show ${Math.min(more, MOVES_MORE)} more <span class="dim">(${more} older)</span></button>`
+      : limit > MOVES_FIRST ? `<button class="link-btn pkp-more" onclick="ui.pocketsMoves=0;render()">Show fewer</button>` : '');
   }
+  /* One card per pocket (clearer, 4 Dec 2026): its name and what it holds, then its goal in words
+     ("62% · €380 to go", "Goal reached", "No goal"). Tap: only its moves below. */
   function cardHtml(x, on) {
-    const { a, p, ref } = x, pct = +p.targetAmount > 0 ? Math.min(100, (+p.amountSaved || 0) / p.targetAmount * 100) : null;
-    return `<div class="pkp-cell"><button class="pkp-card ${on ? 'on' : ''}" aria-pressed="${on}" onclick="ui.pocketsSel=${on ? "''" : `'${q(ref)}'`};render()">
-      <span class="pkp-icon">${escHtml(p.icon || '🎯')}</span>
-      <span class="pkp-name">${escHtml(p.name)}</span>
-      <span class="dim pkp-acc">${escHtml(a.name)}${p.finishedAt ? ' · Finished' : ''}</span>
-      <span class="num pkp-val">${fmtMoney(+p.amountSaved || 0, a.currency)}${pct !== null ? `<span class="dim"> / ${fmtMoney(+p.targetAmount, a.currency)}</span>` : ''}</span>
-      ${pct !== null ? `<span class="pkp-bar"><i style="width:${pct}%;background:${escHtml(p.color || 'var(--fx-ink)')};"></i></span>` : ''}
+    const { a, p, ref } = x, held = +p.amountSaved || 0, t = +p.targetAmount || 0, pct = t > 0 ? Math.min(100, held / t * 100) : null;
+    const goal = p.finishedAt ? 'Finished' : t > 0 ? (held >= t - 0.004 ? 'Goal reached' : `${Math.round(pct)}% · ${fmtMoney(t - held, a.currency)} to go`) : 'No goal';
+    return `<div class="pkp-cell"><button class="pkp-card ${on ? 'on' : ''}" aria-pressed="${on}" style="--pc:${escHtml(p.color || 'var(--fx-ink)')}" onclick="ui.pocketsSel=${on ? "''" : `'${q(ref)}'`};ui.pocketsMoves=0;render()">
+      <span class="pkp-top"><span class="pkp-icon">${escHtml(p.icon || '🎯')}</span><span class="pkp-name">${escHtml(p.name)}</span>${on ? '<span class="pkp-on">Showing its moves</span>' : ''}</span>
+      <span class="num pkp-val">${fmtMoney(held, a.currency)}</span>
+      ${pct !== null ? `<span class="pkp-bar"><i style="width:${pct}%;"></i></span>` : '<span class="pkp-bar none"></span>'}
+      <span class="pkp-goal dim">${goal}${t > 0 && !p.finishedAt ? ` <span class="pkp-of">of ${fmtMoney(t, a.currency)}</span>` : ''}</span>
     </button><button class="pkp-edit" aria-label="Change the amount in ${escHtml(p.name)}" title="Change the amount" onclick="pocketSetAmount('${q(ref)}')">${ic('edit', 13)}</button></div>`;
+  }
+  /* The cards grouped by account: its name, how many pockets and what they hold together. */
+  function groupedCardsHtml(list) {
+    const by = [];
+    list.forEach(x => { let g = by.find(y => y.a.id === x.a.id); if (!g) by.push(g = { a: x.a, list: [] }); g.list.push(x); });
+    return by.map(g => `<div class="pkp-group">
+      <div class="pkp-ghead"><span>${typeof accountIconHtml === 'function' ? accountIconHtml(g.a, 18) : ''} <b>${escHtml(g.a.name)}</b></span><span class="dim">${g.list.length} pocket${g.list.length === 1 ? '' : 's'} · ${fmtMoney(g.list.reduce((t, x) => t + (+x.p.amountSaved || 0), 0), g.a.currency)}</span></div>
+      <div class="pkp-grid">${g.list.map(x => cardHtml(x, x.ref === ui.pocketsSel)).join('')}</div>
+    </div>`).join('');
   }
   /* Change what a pocket holds (asked for on 13 Nov 2026). Only Budget moves balances: the
      difference becomes a "Balance correction" filled in the Budget form. */
@@ -114,7 +131,7 @@ if (typeof module !== 'undefined' && module.exports) {
         <div><span class="dim">Put in this month</span><b class="num ${month.in ? 'positive' : ''}">${month.in ? '+' : ''}${fmtMoney(month.in)}</b></div>
         <div><span class="dim">Taken out this month</span><b class="num ${month.out ? 'negative' : ''}">${month.out ? '−' : ''}${fmtMoney(month.out)}</b></div>
       </div>
-      <div class="pkp-grid">${shown.map(x => cardHtml(x, x.ref === ui.pocketsSel)).join('')}</div>
+      ${groupedCardsHtml(shown)}
       ${done ? `<button class="link-btn pkp-done" onclick="ui.pocketsShowDone=${!ui.pocketsShowDone};render()">${ui.pocketsShowDone ? 'Hide' : 'Show'} finished pockets (${done})</button>` : ''}
       <div class="card pkp-moves-card">
         <div class="row-flex pkp-moves-head">

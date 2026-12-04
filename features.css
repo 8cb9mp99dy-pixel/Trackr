@@ -1127,3 +1127,20 @@ button.nwb-row:hover .nwb-l b { text-decoration: underline; text-underline-offse
 .nwb-row.end { border-top: 1px solid var(--fx-line-strong); }
 .nwb-row.end .nwb-v { font-size: 15px; }
 @media (max-width: 599px) { .nwb-row { grid-template-columns: minmax(0, 1fr) auto; } .nwb-track { grid-column: 1 / -1; grid-row: 2; } }
+
+/* ---- Pockets, clearer (pockets.js, 4 Dec 2026) ---- */
+.pkp-group { margin-bottom: 14px; }
+.pkp-ghead { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; margin: 4px 2px 8px; }
+.pkp-ghead > span:first-child { display: inline-flex; align-items: center; gap: 6px; }
+.pkp-card { display: flex; flex-direction: column; align-items: stretch; gap: 6px; border-top: 3px solid var(--pc); }
+.pkp-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pkp-top .pkp-name { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pkp-on { margin-left: auto; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; padding: 2px 7px; border-radius: 999px; background: var(--fx-ink); color: var(--fx-paper); white-space: nowrap; }
+.pkp-card .pkp-val { margin-top: 2px; font-size: 20px; font-weight: 800; letter-spacing: -.01em; }
+.pkp-card .pkp-bar { margin-top: 0; height: 6px; background: var(--fx-fill-2); }
+.pkp-card .pkp-bar i { background: var(--pc); border-radius: 6px; }
+.pkp-card .pkp-bar.none { background: none; height: 0; }
+.pkp-goal { font-size: 12px; }
+.pkp-of { opacity: .8; }
+.pkp-more { margin-top: 10px; }
+.pkp-move { padding-top: 7px; padding-bottom: 7px; }
