@@ -63,8 +63,26 @@ function newsMerge(lists, max) {
   return out.slice(0, max || 30);
 }
 
+/* Market moves (4 Dec 2026, for the Watchlist): CoinGecko's top coins → the n that moved most in
+   24 h (either way), with their 7-day line. Stablecoins (a move under 0.5 % and a price near 1) are
+   left out. Prices are public, not your amounts. */
+function marketMoves(arr, n) {
+  return (Array.isArray(arr) ? arr : []).map(q => ({ id: String(q.id || ''), name: String(q.name || ''), symbol: String(q.symbol || '').toUpperCase(),
+    image: /^https:\/\//.test(q.image || '') ? q.image : '', price: +q.current_price, pct: +(q.price_change_percentage_24h_in_currency != null ? q.price_change_percentage_24h_in_currency : q.price_change_percentage_24h),
+    line: ((q.sparkline_in_7d && q.sparkline_in_7d.price) || []).filter(v => isFinite(v)) }))
+    .filter(x => x.id && x.price > 0 && isFinite(x.pct) && !(Math.abs(x.pct) < 0.5 && Math.abs(x.price - 1) < 0.08))
+    .sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct)).slice(0, n || 6);
+}
+/* A line through values, in a w × h box (null with fewer than 2). */
+function newsSpark(values, w, h) {
+  const v = (values || []).filter(x => isFinite(x));
+  if (v.length < 2) return null;
+  const lo = Math.min(...v), hi = Math.max(...v), span = hi - lo || 1;
+  return v.map((y, i) => `${i ? 'L' : 'M'}${(i / (v.length - 1) * w).toFixed(1)} ${(h - 2 - (y - lo) / span * (h - 4)).toFixed(1)}`).join('');
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { newsParse, newsMerge, newsImage, newsText, NEWS_FEEDS };
+  module.exports = { newsParse, newsMerge, newsImage, newsText, marketMoves, newsSpark, NEWS_FEEDS };
 } else {
   const KEY = 'trackr-news';
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { return {}; } };
@@ -96,6 +114,37 @@ if (typeof module !== 'undefined' && module.exports) {
   const attr = s => escHtml(s || '');
   const img = (it, cls) => (it.image ? `<img class="${cls}" src="${attr(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : `<span class="${cls} nw-noimg" aria-hidden="true">${ic('trend', 22)}</span>`);
   const meta = it => `<span class="nw-meta">${escHtml(it.source)}${it.date ? ` · ${escHtml(ago(it.date))}` : ''}</span>`;
+  /* ---- Market moves (Watchlist): the coins that moved most today, with their week ---- */
+  const MK_KEY = 'trackr-markets', MK_TTL = 10 * 60 * 1000;
+  let mkBusy = false;
+  window.marketsRefresh = async function (force) {
+    let cur = {}; try { cur = JSON.parse(localStorage.getItem(MK_KEY) || '{}') || {}; } catch (e) {}
+    if (mkBusy || (!force && cur.at && Date.now() - cur.at < MK_TTL)) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    mkBusy = true;
+    try {
+      const r = await fetchWithTimeout('https://api.coingecko.com/api/v3/coins/markets?vs_currency=eur&order=market_cap_desc&per_page=50&sparkline=true&price_change_percentage=24h', {}, 12000);
+      const arr = r.ok ? await r.json() : null;
+      const moves = marketMoves(arr, 8);
+      if (moves.length) { try { localStorage.setItem(MK_KEY, JSON.stringify({ at: Date.now(), moves })); } catch (e) {} if (typeof renderWhenIdle === 'function') renderWhenIdle(); }
+    } catch (e) { /* offline or rate-limited: keep the last copy */ } finally { mkBusy = false; }
+  };
+  window.marketMovesHtml = function () {
+    setTimeout(() => marketsRefresh(), 0);
+    let cur = {}; try { cur = JSON.parse(localStorage.getItem(MK_KEY) || '{}') || {}; } catch (e) {}
+    const list = cur.moves || [];
+    const head = `<div class="row-flex nw-head"><div class="eyebrow">Big moves today · crypto</div>${list.length ? `<span class="dim" style="font-size:11.5px;">${escHtml(ago(new Date(cur.at).toISOString()))} <button class="link-btn" onclick="marketsRefresh(true)" aria-label="Refresh the market moves">${ic('refresh', 13)}</button></span>` : ''}</div>`;
+    if (!list.length) return `<div class="card mk">${head}<div class="nw-empty">The biggest moves of the day show here when you're online.</div></div>`;
+    return `<div class="card mk">${head}<div class="mk-grid">${list.map(x => {
+      const up = x.pct >= 0, d = newsSpark(x.line, 120, 36);
+      return `<div class="mk-item">
+        <span class="mk-top">${x.image ? `<img src="${escHtml(x.image)}" alt="" width="26" height="26" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<span class="mk-name"><b>${escHtml(x.symbol)}</b><small>${escHtml(x.name)}</small></span><span class="mk-pct ${up ? 'positive' : 'negative'}">${up ? '▲' : '▼'} ${Math.abs(x.pct).toFixed(1)}%</span></span>
+        <span class="mk-price">${typeof fmtTickerPrice === 'function' ? fmtTickerPrice(x.price, 'EUR') : x.price}</span>
+        ${d ? `<svg class="mk-spark" viewBox="0 0 120 36" preserveAspectRatio="none" aria-label="${escHtml(x.name)} over 7 days"><path d="${d}" class="${up ? 'up' : 'down'}" vector-effect="non-scaling-stroke"/></svg>` : ''}
+        <button class="link-btn mk-follow" onclick="watchFollowCoin && watchFollowCoin('${escHtml(x.id)}','${escHtml(x.name).replace(/'/g, '')}','${escHtml(x.symbol)}','${escHtml(x.image)}')">${ic('eye', 13)} Follow</button>
+      </div>`;
+    }).join('')}</div><div class="dim mk-src">Public prices from CoinGecko, in euros. Not advice: Trackr never buys or sells.</div></div>`;
+  };
   /* The news card. kind: 'markets' | 'crypto' | 'both'. opts: { title, max, layout: 'feed' | 'strip' }.
      'feed': the first story big with its picture and a few lines, then headlines with small pictures.
      'strip': picture cards you swipe (phone Overview, Crypto page). */

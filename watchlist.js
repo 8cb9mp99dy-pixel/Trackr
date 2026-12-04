@@ -203,7 +203,14 @@ if (typeof module !== 'undefined' && module.exports) {
           </div>
           <div class="card wl-list">${list.map(watchRowHtml).join('')}</div>
           <div class="dim" style="margin-top:10px;">Public market prices (TradingView, CoinGecko), in the listing's currency. Trackr checks while it's open: on start, every 15 minutes and here. ${typeof notifyOn !== 'function' || notifyOn('priceAlerts') ? '' : 'Price alerts are off in Settings → Notifications.'}</div>`}
+      ${typeof marketMovesHtml === 'function' ? `<div class="wl-extra">${marketMovesHtml()}</div>` : ''}
+      ${typeof newsCardHtml === 'function' ? `<div class="wl-news">${newsCardHtml('crypto', { title: 'Crypto news', max: 10, layout: 'strip' })}${newsCardHtml('markets', { title: 'Markets news', max: 8, layout: 'strip' })}</div>` : ''}
     </div>`;
+  };
+  /* "Follow" on a market move: the watch form, filled in with that coin. */
+  window.watchFollowCoin = function (id, name, symbol, logo) {
+    ui.modal = { type: 'watch', payload: { kind: 'crypto', isin: '', name, cgId: id, ticker: symbol, logo, below: '', above: '', note: '', results: null } };
+    render();
   };
 
   /* ---- Add / edit ---- */

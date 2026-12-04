@@ -5930,6 +5930,7 @@ function renderCryptoTab() {
   const cryptoPositions = derivedCryptoPositions().slice().sort((a, b) => positionValue(b) - positionValue(a));
   const rateEditOpen = ui.eurUsdRateEditOpen;
 
+  const cryptoNews = typeof newsCardHtml === 'function' ? newsCardHtml('crypto', { title: 'Crypto news', max: 10, layout: 'strip', cls: 'crypto-news' }) : '';
   return `
   <div class="crypto-tab">
     <div class="card-dark stack-gap-8 drill" style="margin-bottom:20px;" onclick="goPage('wealth')">
@@ -5956,6 +5957,7 @@ function renderCryptoTab() {
     </div>
 
     ${positionQuickActionsHtml({ addLabel: '+ Add crypto', addAction: 'openCryptoAssetForm()' })}
+    ${cryptoNews}
     ${typeof stakingCardHtml === 'function' ? stakingCardHtml() : ''}
 
     <datalist id="crypto-broker-list">${brokerSuggestions.map(b => `<option value="${escHtml(b)}">`).join('')}</datalist>
