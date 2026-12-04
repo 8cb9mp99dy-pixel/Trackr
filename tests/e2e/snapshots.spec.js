@@ -137,3 +137,40 @@ test('Position snapshots: two different lines, a line left out, a new coin, a cu
   expect(await entry(page, 'as_world')).toEqual([24, 92.1, '2026-10-17']);
   expect(errors).toEqual([]);
 });
+
+test('Recent imports: a wrong screenshot from days ago is undone from Inbox, and its spike leaves the chart', async ({ page }) => {
+  const { errors, sb } = await setUp(page);
+  const pre = await page.evaluate(() => ({ nw: netWorthTotal(), pv: portfolioValue() }));
+  // A wrong line: 1,000 of a new ETF at 50 = €50,000 that isn't there.
+  sb.items.push(item(21, 'bad', 'Sample Broker', { ticker: 'DBAD', isin: 'IE0000000021', asset: 'Demo Wrong ETF', asset_type: 'ETF', quantity: 1000, avg_price: 50, currency: 'EUR' }));
+  await page.evaluate(() => inboxRefresh(true));
+  await page.evaluate(() => openInbox());
+  const card = page.locator('.snap-card');
+  // Keep what isn't in the screenshot.
+  await page.evaluate(() => { for (let i = 0; i < 50; i++) { const el = document.querySelector('.snap-card .snap-line.remove input:checked'); if (!el) break; el.checked = false; el.dispatchEvent(new Event('change')); } });
+  await card.getByRole('button', { name: 'Update positions' }).click();
+  await expect.poll(() => page.evaluate(() => portfolioValue())).toBeGreaterThan(pre.pv + 49000);
+  // It was applied two days ago, and the chart kept those two days with it.
+  await page.evaluate(pre => {
+    const s = data.positionSnapshots[data.positionSnapshots.length - 1];
+    s.at = '2026-10-16T10:00:00.000Z';
+    const today = data.history[data.history.length - 1], copy = d => Object.assign(JSON.parse(JSON.stringify(today)), { date: d });
+    data.history = data.history.filter(h => h.date < '2026-10-15').concat([{ date: '2026-10-15', netWorth: pre.nw, portfolioValue: pre.pv }, copy('2026-10-16'), copy('2026-10-17'), today]);
+    save(); render();
+  }, pre);
+  // Inbox → Recent imports → Undo.
+  await page.evaluate(() => { ui.ibImportsOpen = true; render(); });
+  const imp = page.locator('.ib-imports .ib-imp', { hasText: 'Positions · Sample Broker' });
+  await expect(imp).toContainText('1 new');
+  await imp.getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(() => page.evaluate(() => data.assets.some(a => a.ticker === 'DBAD'))).toBe(false);
+  const h = await page.evaluate(() => data.history.filter(x => x.date >= '2026-10-15').map(x => [x.date, Math.round(x.netWorth), Math.round(x.portfolioValue)]));
+  const nw = Math.round(pre.nw), pv = Math.round(pre.pv);
+  expect(h).toEqual([['2026-10-15', nw, pv], ['2026-10-16', nw, pv], ['2026-10-17', nw, pv], ['2026-10-18', nw, pv]]);
+  expect(await page.evaluate(() => data.history.filter(x => x.date >= '2026-10-16').some(x => Object.keys(x.pos || {}).some(k => (x.pos[k] || 0) >= 49000)))).toBe(false);
+  await expect(page.locator('.ib-imports')).toHaveCount(0); // nothing left to undo
+  // 10 seconds to change your mind: the spike comes back with it.
+  await page.locator('#safety-toast').getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(() => page.evaluate(() => data.assets.some(a => a.ticker === 'DBAD'))).toBe(true);
+  expect(errors).toEqual([]);
+});

@@ -61,3 +61,22 @@ test('two different lines for one holding block the update until one is left out
   // Identical lines: kept once.
   assert.deepEqual(snapBatchPlan([], [lines[0], Object.assign({}, lines[0], { id: '3' })]).status, { 1: 'update', 3: 'dupe' });
 });
+
+const { historyTakeOut } = require('../../snapshots.js');
+test('undoing an import takes its difference out of the chart days since it was applied', () => {
+  const h = [
+    { date: '2026-11-30', netWorth: 1000, portfolioValue: 400, byType: { ETF: 400 }, pos: { 'e:1': 400 } },
+    { date: '2026-12-01', netWorth: 6000, portfolioValue: 5400, byType: { ETF: 400, Stocks: 5000 }, pos: { 'e:1': 400, 'e:bad': 5000 } },
+    { date: '2026-12-02', netWorth: 6010, portfolioValue: 5410, byType: { ETF: 410, Stocks: 5000 }, pos: { 'e:1': 410, 'e:bad': 5000 } },
+    { date: '2026-12-03', netWorth: 6015 }, // only its total: corrected all the same
+    { date: '2026-12-04', netWorth: 6020, portfolioValue: 5420 },
+  ];
+  const now = { netWorth: 6020, portfolioValue: 5420, byType: { ETF: 420, Stocks: 5000 }, pos: { 'e:1': 420, 'e:bad': 5000 } };
+  const fixed = { netWorth: 1020, portfolioValue: 420, byType: { ETF: 420 }, pos: { 'e:1': 420 } };
+  assert.strictEqual(historyTakeOut(h, '2026-12-01', '2026-12-04', now, fixed), 3);
+  assert.deepStrictEqual(h[0], { date: '2026-11-30', netWorth: 1000, portfolioValue: 400, byType: { ETF: 400 }, pos: { 'e:1': 400 } }); // before: untouched
+  assert.deepStrictEqual(h[1], { date: '2026-12-01', netWorth: 1000, portfolioValue: 400, byType: { ETF: 400 }, pos: { 'e:1': 400 } });
+  assert.deepStrictEqual(h[2], { date: '2026-12-02', netWorth: 1010, portfolioValue: 410, byType: { ETF: 410 }, pos: { 'e:1': 410 } });
+  assert.deepStrictEqual(h[3], { date: '2026-12-03', netWorth: 1015 });
+  assert.strictEqual(h[4].netWorth, 6020); // today: save() records it again
+});

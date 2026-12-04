@@ -1179,6 +1179,7 @@ if (typeof module !== 'undefined' && module.exports) {
       </div>
       ${state.missing ? '<div class="ib-warn">The inbox isn\'t in your Supabase yet: Settings → Claude inbox → step 1.</div>' : lastError ? `<div class="ib-warn">${escHtml(lastError)}</div>` : ''}
       ${cards}
+      ${recentImportsHtml()}
       ${rows.length || gone.length ? `
       ${rows.length ? `<div class="card bt-summary">
         <div><div class="eyebrow">To add</div><b>${waiting.length}</b></div>
@@ -1247,12 +1248,69 @@ if (typeof module !== 'undefined' && module.exports) {
             return true;
           });
         }
+        if (done.length) logImport(before, done); // saved with them, in the batch's one save
       });
     } finally { window.alert = realAlert; }
     inboxRefresh();
     if (done.length) offerUndo(`${done.length} added`, before, putBack(done));
     render();
   }
+  /* ---- Recent imports (4 Dec 2026): what went from Inbox into Trackr, to undo later ----
+     data.inboxImports = [{ id, at, txIds, count, source }]: the transactions one Add made. Position
+     updates are kept by snapshots.js (data.positionSnapshots). Kept 90 days. */
+  function logImport(beforeJson, items) {
+    let had;
+    try { had = new Set(JSON.parse(beforeJson).budgetTransactions.map(t => t.id)); } catch (e) { return; }
+    const txIds = (data.budgetTransactions || []).filter(t => !had.has(t.id)).map(t => t.id);
+    if (!txIds.length) return;
+    const srcs = [...new Set((items || []).map(x => sourceName(x.source)).filter(Boolean))];
+    if (!Array.isArray(data.inboxImports)) data.inboxImports = [];
+    const cut = new Date(Date.now() - 90 * 86400000).toISOString();
+    data.inboxImports = data.inboxImports.filter(x => x && x.at >= cut).concat([{ id: uid('imp'), at: new Date().toISOString(), txIds, count: txIds.length, source: srcs.join(', ') }]);
+  }
+  const importTxs = r => (data.budgetTransactions || []).filter(t => (r.txIds || []).includes(t.id));
+  /* Newest first: budget imports that still have transactions, and position updates. */
+  window.recentImports = function () {
+    const cut = new Date(Date.now() - 90 * 86400000).toISOString();
+    const budget = (data.inboxImports || []).filter(r => r && r.at >= cut && importTxs(r).length).map(r => ({ kind: 'budget', id: r.id, at: r.at, r }));
+    const pos = (data.positionSnapshots || []).filter(s => s && (s.at || '') >= cut && s.changes.some(c => c.kind !== 'date')).map(s => ({ kind: 'positions', id: s.id, at: s.at || s.date, s }));
+    return budget.concat(pos).sort((a, b) => (a.at < b.at ? 1 : -1));
+  };
+  const whenText = at => { const d = new Date(at); return isNaN(d) ? '' : `${shortDay(dateToYmd(d))}, ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`; };
+  window.recentImportsHtml = function () {
+    const list = recentImports();
+    if (!list.length) return '';
+    const shown = ui.ibImportsAll ? list : list.slice(0, 5);
+    const row = x => {
+      if (x.kind === 'budget') {
+        const txs = importTxs(x.r), net = txs.reduce((a, t) => a + (t.type === 'income' ? 1 : t.type === 'expense' ? -1 : 0) * txEUR(t), 0);
+        return `<div class="ib-imp"><span class="add-ic">${ic('receipt', 15)}</span><span class="ib-imp-what"><b>Budget · ${txs.length} transaction${txs.length === 1 ? '' : 's'}</b><span class="dim">${escHtml([whenText(x.at), x.r.source].filter(Boolean).join(' · '))}${txs.length < x.r.count ? ` · ${x.r.count - txs.length} already deleted` : ''}</span></span>
+          ${net ? `<span class="num ${net > 0 ? 'positive' : 'negative'}">${net > 0 ? '+' : '-'}${fmtMoney(Math.abs(net))}</span>` : '<span></span>'}
+          <button class="btn small" onclick="inboxUndoImport('${x.id}')">Undo</button></div>`;
+      }
+      const s = x.s, k = s.changes.reduce((m, c) => { m[c.kind] = (m[c.kind] || 0) + 1; return m; }, {}), can = typeof snapCanUndo === 'function' && snapCanUndo(s);
+      return `<div class="ib-imp"><span class="add-ic">${ic('trend', 15)}</span><span class="ib-imp-what"><b>Positions · ${escHtml(s.account || '')}</b><span class="dim">${escHtml([whenText(x.at), [k.new ? `${k.new} new` : '', k.update ? `${k.update} changed` : '', k.remove ? `${k.remove} removed` : ''].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</span></span><span></span>
+        ${can ? `<button class="btn small" onclick="snapUndoUpdate('${escHtml(s.id)}')">Undo</button>` : '<span class="dim" style="font-size:12px;">Changed since</span>'}</div>`;
+    };
+    return `<details class="card ib-imports" ${ui.ibImportsOpen ? 'open' : ''} ontoggle="ui.ibImportsOpen=this.open">
+      <summary><span class="eyebrow">Recent imports</span> <span class="dim" style="font-size:13px;">${list.length} · undo one that went wrong</span></summary>
+      <div class="ib-imp-list">${shown.map(row).join('')}</div>
+      ${list.length > shown.length ? `<button class="btn small" style="margin-top:8px;" onclick="ui.ibImportsAll=true;render()">Show all ${list.length}</button>` : ''}
+    </details>`;
+  };
+  /* Takes out the transactions of one import that are still there (balances follow, 10 s of Undo). */
+  window.inboxUndoImport = function (id, opts) {
+    const r = (data.inboxImports || []).find(x => x.id === id), txs = r ? importTxs(r) : [];
+    if (!txs.length) return false;
+    if (!(opts && opts.asked) && !confirm(`Undo this import?\n\nIts ${txs.length} transaction${txs.length === 1 ? '' : 's'} still in Budget ${txs.length === 1 ? 'is' : 'are'} deleted and the balances follow.\n\nYou can undo this for 10 seconds.`)) return false;
+    const before = JSON.stringify(data), ids = new Set(txs.map(t => t.id));
+    txs.forEach(t => applyTxToAccountBalance(t, -1));
+    data.budgetTransactions = data.budgetTransactions.filter(t => !ids.has(t.id));
+    data.inboxImports = data.inboxImports.filter(x => x !== r);
+    save(); render();
+    offerUndo(`Import undone: ${txs.length} transaction${txs.length === 1 ? '' : 's'} deleted`, before);
+    return true;
+  };
   /* Rejected: never in Trackr, kept on its own tab so it can be put back. */
   function rejectRows(rows) {
     const before = JSON.stringify(data), list = rows.map(r => r.x), back = putBack(list), on = todayYmd();
@@ -1325,8 +1383,12 @@ if (typeof module !== 'undefined' && module.exports) {
   window.saveTxForm = function () {
     const p = ui.modal && ui.modal.type === 'tx' ? ui.modal.payload : null;
     const id = p && p._inboxId, n0 = (data.budgetTransactions || []).length;
+    const before = id && !window.__quietBatch ? JSON.stringify(data) : null, x = id && findItem(id);
     const r = origSaveTx.apply(this, arguments);
-    if (id && (data.budgetTransactions || []).length > n0 && !(ui.modal && ui.modal.payload === p)) resolveItem(id, 'added');
+    if (id && (data.budgetTransactions || []).length > n0 && !(ui.modal && ui.modal.payload === p)) {
+      resolveItem(id, 'added');
+      if (before) { logImport(before, x ? [x] : []); save(); }
+    }
     return r;
   };
 

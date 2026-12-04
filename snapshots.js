@@ -13,7 +13,9 @@
  *     the date ("updated 12 Nov"). A position not in Trackr yet is added (the asset is made too).
  *     No buy or sell is ever recorded, no gain or loss, and cash is never touched;
  *   - every update is kept with its date (data.positionSnapshots), shown on the broker page →
- *     History; the latest one can be undone there while nothing has changed since.
+ *     History and in Inbox → Recent imports. Any of them can be undone (4 Dec 2026, asked for
+ *     after a wrong screenshot made a spike): the lines it set that are still as it left them go
+ *     back, and the chart's days since it was applied are corrected (historyTakeOut).
  * The average is kept in the currency the broker shows (the holding's own currency first when the
  * broker shows two), never converted.
  *
@@ -72,8 +74,31 @@ function snapBatchPlan(held, lines) {
   return { status, missing, blocked: Object.keys(status).some(id => status[id] === 'conflict') };
 }
 
+/* Undoing an import that was applied on day `from`: the daily history from that day until the
+   day before `to` (today, which save() records again) still holds the wrong figures, and the
+   charts show them as a spike. now / fixed: { netWorth, portfolioValue, byType, pos } measured
+   today just before and just after the undo; the difference is taken out of each of those days
+   (per total, per asset type, per holding key). A holding that ends at 0 or less leaves that day.
+   Changes history in place; returns how many days were corrected. */
+function historyTakeOut(history, from, to, now, fixed) {
+  const r2 = n => Math.round(n * 100) / 100;
+  const diff = (a, b) => { const out = {}; new Set(Object.keys(a || {}).concat(Object.keys(b || {}))).forEach(k => { const d = (+(b || {})[k] || 0) - (+(a || {})[k] || 0); if (Math.abs(d) >= 0.005) out[k] = d; }); return out; };
+  const dNw = (+fixed.netWorth || 0) - (+now.netWorth || 0), dPv = (+fixed.portfolioValue || 0) - (+now.portfolioValue || 0);
+  const dType = diff(now.byType, fixed.byType), dPos = diff(now.pos, fixed.pos);
+  const apply = (m, d) => { Object.keys(d).forEach(k => { const v = r2((+m[k] || 0) + d[k]); if (v > 0.004) m[k] = v; else delete m[k]; }); };
+  let n = 0;
+  (history || []).forEach(h => {
+    if (!h || !(h.date >= from && h.date < to)) return;
+    if (typeof h.netWorth === 'number') h.netWorth = r2(h.netWorth + dNw);
+    if (typeof h.portfolioValue === 'number') h.portfolioValue = Math.max(0, r2(h.portfolioValue + dPv));
+    if (h.byType && typeof h.byType === 'object') apply(h.byType, dType);
+    if (h.pos && typeof h.pos === 'object') apply(h.pos, dPos);
+    n++;
+  });
+  return n;
+}
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { snapFigure, snapDiff, snapDupes, snapBatchPlan, SNAP_QTY_TOL, SNAP_AVG_TOL };
+  module.exports = { snapFigure, snapDiff, snapDupes, snapBatchPlan, historyTakeOut, SNAP_QTY_TOL, SNAP_AVG_TOL };
 } else {
   const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
   /* ---- What Trackr holds at one account, for one asset key ('a:<id>' at a broker, 'c:<symbol>') ----
@@ -304,7 +329,9 @@ if (typeof module !== 'undefined' && module.exports) {
   /* ---- Broker page → History: every update, with its date ---- */
   const historyOf = acc => (data.positionSnapshots || []).filter(s => s.accountKey === acc.kind + ':' + acc.id).slice().sort((a, b) => (a.at < b.at ? 1 : -1));
   const sameState = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const undoable = (acc, s) => s.changes.every(c => sameState(stateOf(acc, c.key), c.after));
+  /* The lines of an update still as it left them (a later update or a hand edit keeps the others). */
+  const stillAsLeft = (acc, s) => s.changes.filter(c => sameState(stateOf(acc, c.key), c.after));
+  window.snapCanUndo = function (s) { const acc = s && investAccountByKey(s.accountKey); return !!acc && stillAsLeft(acc, s).some(c => c.kind !== 'date'); };
   window.snapHistoryHtml = function (acc) {
     const list = historyOf(acc);
     if (!list.length) return `<div class="card"><div class="empty-state"><div class="title">No update yet</div><div class="sub">Send a screenshot of what ${escHtml(acc.name)} shows you hold to your Trackr Investments project in Claude. It comes to Inbox, and each update is kept here with its date.</div></div></div>`;
@@ -313,21 +340,26 @@ if (typeof module !== 'undefined' && module.exports) {
       const sum = [`${s.positions.length} position${s.positions.length === 1 ? '' : 's'}`, k.new ? `${k.new} new` : '', k.update ? `${k.update} changed` : '', k.remove ? `${k.remove} removed` : ''].filter(Boolean).join(' · ');
       const moved = s.changes.filter(c => c.kind !== 'date');
       return `<details class="snap-hist" ${i === 0 ? 'open' : ''}>
-        <summary><span><b>${escHtml(shortDay(s.date))}</b> <span class="dim">${escHtml(sum)}</span></span>${i === 0 && undoable(acc, s) ? `<button class="btn small" onclick="event.preventDefault();snapUndoUpdate('${escHtml(s.id)}')">Undo</button>` : ''}</summary>
+        <summary><span><b>${escHtml(shortDay(s.date))}</b> <span class="dim">${escHtml(sum)}</span></span>${snapCanUndo(s) ? `<button class="btn small" onclick="event.preventDefault();snapUndoUpdate('${escHtml(s.id)}')">Undo</button>` : ''}</summary>
         ${moved.length ? moved.map(c => `<div class="snap-line ${c.kind}"><span class="snap-nm"><b>${escHtml(c.name || c.ticker)}</b><span class="snap-tag">${{ new: 'New', update: 'Changed', remove: 'Removed' }[c.kind]}</span></span>
           <span class="snap-nums num">${c.before && c.before.qty > SNAP_QTY_TOL ? `${posText(c.before.qty, c.before.avg, c.before.ccy)} → ` : ''}<b>${c.kind === 'remove' ? 'none' : posText(c.qty, c.avg, c.ccy)}</b></span></div>`).join('') : '<div class="dim">Nothing changed: the dates moved on.</div>'}
         <div class="snap-sec"><div class="eyebrow">What you held</div>${s.positions.map(p => `<div class="snap-line"><span class="snap-nm">${escHtml(p.name || p.ticker)}</span><span class="snap-nums num">${posText(p.qty, p.avg, p.ccy)}</span></div>`).join('') || '<div class="dim">Nothing</div>'}</div>
       </details>`;
     }).join('')}</div>`;
   };
-  /* The latest update, put back, while nothing has changed since. */
-  window.snapUndoUpdate = function (id) {
+  /* What the charts read today, to measure what an undo changes. */
+  const chartNow = () => ({ netWorth: netWorthTotal(), portfolioValue: portfolioValue(), byType: valueByAssetType(), pos: holdingValueMap() });
+  /* Any update, put back: each line still as it left it goes back to what it was before (a line
+     changed since, by a later update or by hand, stays). The chart's days since it was applied
+     lose the difference, so a wrong screenshot leaves no spike. */
+  window.snapUndoUpdate = function (id, opts) {
     const s = (data.positionSnapshots || []).find(x => x.id === id), acc = s && investAccountByKey(s.accountKey);
-    if (!s || !acc) return;
-    if (!undoable(acc, s)) { alert(`${acc.name} changed since this update: change the positions by hand.`); return; }
-    if (!confirm(`Put ${acc.name}'s positions back as they were before the update of ${shortDay(s.date)}?`)) return;
-    const before = JSON.stringify(data);
-    s.changes.slice().reverse().forEach(c => setHolding(acc, c.key, c.before));
+    if (!s || !acc) return false;
+    const back = stillAsLeft(acc, s), kept = s.changes.filter(c => c.kind !== 'date' && !back.includes(c));
+    if (!back.some(c => c.kind !== 'date')) { alert(`${acc.name} changed since this update: there is nothing of it left to put back. Change the positions by hand.`); return false; }
+    if (!(opts && opts.asked) && !confirm(`Undo the update of ${acc.name} from ${shortDay(s.date)}?\n\nIts positions go back to what they were before${kept.length ? ` (${kept.length} changed since stay as they are)` : ''}, and the charts are corrected from the day it was added.\n\nYou can undo this for 10 seconds.`)) return false;
+    const before = JSON.stringify(data), now = chartNow();
+    back.slice().reverse().forEach(c => setHolding(acc, c.key, c.before));
     // Assets made by that update and held nowhere now go too.
     (s.made || []).forEach(k => {
       const ref = k.slice(2);
@@ -335,7 +367,9 @@ if (typeof module !== 'undefined' && module.exports) {
       if (k.startsWith('c:')) { const c = cryptoAssetBySymbol(ref); if (c && !(c.snapshots || []).length && !lotsFor(ref).length) data.cryptoAssets = data.cryptoAssets.filter(x => x !== c); }
     });
     data.positionSnapshots = data.positionSnapshots.filter(x => x !== s);
+    const from = s.at ? dateToYmd(new Date(s.at)) : s.date, days = historyTakeOut(data.history, from, todayYmd(), now, chartNow());
     save(); render();
-    offerUndo(`${acc.name}: positions put back`, before);
+    offerUndo(`${acc.name}: positions put back${days ? `, chart corrected (${days} day${days === 1 ? '' : 's'})` : ''}`, before);
+    return true;
   };
 }

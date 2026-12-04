@@ -520,6 +520,7 @@ function defaultData() {
     photoThumbs: {}, // photo id → a very small copy of a goal's cover, for your other devices (photos.js)
     images: {},      // photo id → { path, w, h, type, createdAt } in the private image storage (images.js); never the picture or a link
     inboxRejected: [], // what you rejected in Money → Inbox, kept 30 days to put back (inbox.js)
+    inboxImports: [], // what one Add in Inbox put into Budget ({ id, at, txIds, count, source }), 90 days, to undo later (inbox.js)
     trips: [], // trips with dates and a budget (the Trips page was removed, 2 Nov 2026; kept)
     monthClose: {}, // 'YYYY-MM' → { at, note }: the month-end check (monthclose.js)
     vat: { rate: 21, pocket: '', freelanceIncludesVat: true, paid: {} },

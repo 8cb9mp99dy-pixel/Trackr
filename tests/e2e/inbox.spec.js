@@ -312,3 +312,25 @@ test('Test says when the connector is an older version', async ({ page }) => {
   expect(said.pop()).toMatch(/doesn't start \(Supabase answered 503\).*Copy the function/);
   expect(errors).toEqual([]);
 });
+
+test('Recent imports: a whole statement added at once can be undone later, balances follow', async ({ page }) => {
+  const { errors } = await statement(page);
+  page.on('dialog', d => d.accept());
+  const n0 = await page.evaluate(() => data.budgetTransactions.length);
+  const bal0 = await page.evaluate(() => data.accounts.map(a => a.balance));
+  await page.getByRole('button', { name: /Add all ready/ }).click();
+  await expect.poll(() => page.evaluate(() => data.budgetTransactions.length)).toBeGreaterThan(n0);
+  const added = await page.evaluate(n0 => data.budgetTransactions.length - n0, n0);
+  // Later (the 10-second Undo is gone): Inbox → Recent imports.
+  await page.evaluate(() => { document.querySelector('#safety-toast') && document.querySelector('#safety-toast').remove(); ui.ibImportsOpen = true; render(); });
+  const imp = page.locator('.ib-imports .ib-imp', { hasText: 'Budget' });
+  await expect(imp).toContainText(`${added} transaction`);
+  // One of them was deleted by hand meanwhile: the rest still goes.
+  await page.evaluate(() => { const id = data.inboxImports[data.inboxImports.length - 1].txIds[0], t = data.budgetTransactions.find(x => x.id === id); applyTxToAccountBalance(t, -1); data.budgetTransactions = data.budgetTransactions.filter(x => x !== t); save(); render(); });
+  await expect(imp).toContainText('1 already deleted');
+  await imp.getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(() => page.evaluate(() => data.budgetTransactions.length)).toBe(n0);
+  expect(await page.evaluate(() => data.accounts.map(a => a.balance))).toEqual(bal0);
+  await expect(page.locator('.ib-imports')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
