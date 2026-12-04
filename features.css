@@ -1147,3 +1147,28 @@ button.nwb-row:hover .nwb-l b { text-decoration: underline; text-underline-offse
 .gp-close { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; margin-top: 8px; padding: 6px 12px; border-radius: 999px; background: var(--fx-ink); color: var(--fx-paper); font-size: 12.5px; font-weight: 700; cursor: pointer; }
 .gp-close:hover { opacity: .88; }
 .gp-close:focus-visible { outline: 2px solid var(--fx-ink); outline-offset: 2px; }
+
+/* ---- Scanner, clearer (snap.js, 4 Dec 2026) ---- */
+.sn-steps { display: flex; gap: 6px; list-style: none; padding: 0; margin: 0 0 14px; }
+.sn-steps li { flex: 1; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fx-dim); padding: 6px 8px; border-radius: var(--radius-sm); background: var(--fx-fill); }
+.sn-steps li span { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; border: 1px solid var(--fx-line-strong); flex: none; }
+.sn-steps li.on { color: var(--fx-ink); font-weight: 700; background: var(--fx-fill-2); }
+.sn-steps li.on span { background: var(--fx-ink); color: var(--fx-paper); border-color: var(--fx-ink); }
+.sn-steps li.done span { background: var(--positive); border-color: var(--positive); color: #fff; }
+.sn-frame { position: relative; }
+.sn-c { position: absolute; width: 22px; height: 22px; border: 3px solid var(--fx-ink); pointer-events: none; z-index: 2; }
+.sn-c.tl { top: 8px; left: 8px; border-right: 0; border-bottom: 0; border-top-left-radius: 8px; }
+.sn-c.tr { top: 8px; right: 8px; border-left: 0; border-bottom: 0; border-top-right-radius: 8px; }
+.sn-c.bl { bottom: 8px; left: 8px; border-right: 0; border-top: 0; border-bottom-left-radius: 8px; }
+.sn-c.br { bottom: 8px; right: 8px; border-left: 0; border-top: 0; border-bottom-right-radius: 8px; }
+.sn-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; min-height: 220px; padding: 28px 20px; border-radius: var(--radius-lg); background: var(--fx-fill); cursor: pointer; overflow: hidden; transition: background var(--dur-fast); }
+.sn-drop:hover, .sn-drop.over { background: var(--fx-fill-2); }
+.sn-drop b { font-size: 16px; }
+.sn-drop .dim { font-size: 12.5px; }
+.sn-drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.sn-drop-ic { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; background: var(--fx-ink); color: var(--fx-paper); margin-bottom: 6px; }
+.sn-note { font-size: 12px; margin: 10px 0 0; }
+.sn-reading .sn-c { border-color: #fff; }
+.sn-status { text-align: center; font-size: 13px; color: var(--fx-dim); animation: snPulse 1.4s ease-in-out infinite alternate; }
+@keyframes snPulse { from { opacity: .55; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sn-status { animation: none; } }

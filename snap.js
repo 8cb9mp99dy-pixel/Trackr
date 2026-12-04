@@ -79,17 +79,27 @@ if (typeof module !== 'undefined' && module.exports) {
     [KEY, 'trackr-sage'].forEach(k => { try { localStorage.removeItem(k); } catch (e) { /* nothing to remove */ } });
     ui.modal.payload = { state: 'key' }; render();
   };
+  /* The three steps, the current one lit (4 Dec 2026: a clearer scanner). */
+  window.snapStepsHtml = n => `<ol class="sn-steps">${['Photo', 'Claude reads it', 'You check'].map((l, i) => `<li class="${i + 1 < n ? 'done' : i + 1 === n ? 'on' : ''}"><span>${i + 1 < n ? ic('check', 12) : i + 1}</span>${l}</li>`).join('')}</ol>`;
   window.__modalRenderers.snap = function (p) {
     return `
       <div class="modal-head"><div class="modal-title">Scan a receipt</div><button class="close-x" aria-label="Close" onclick="closeModal()">✕</button></div>
       ${p.state === 'key' || !apiKey() ? `<p class="dim" style="font-size:13px;margin:0 0 14px;">Claude reads the receipt for you, with your own Claude API key (from console.anthropic.com; each scan is billed to it, a few cents at most). The key stays on this device: it is never synced or backed up.</p>
         <label class="field"><span class="label-text">Claude API key</span><input id="sn-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" onkeydown="if(event.key==='Enter')snapSaveKey()"></label>
         <div class="modal-actions"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" onclick="snapSaveKey()">Save</button></div>`
-      : p.state === 'reading' ? `<div class="sn-reading">${p.preview ? `<img src="${p.preview}" alt="The receipt">` : ''}<div class="sn-scan"></div></div><p class="dim" style="text-align:center;font-size:13px;">Reading the receipt…</p>`
-      : `<p class="dim" style="font-size:13px;margin:0 0 14px;">Take a photo of the whole receipt, flat and sharp. The expense form opens filled in, for you to check. The photo is sent to Claude to read it, and kept as the receipt.</p>
+      : p.state === 'reading' ? `${snapStepsHtml(2)}<div class="sn-reading sn-frame">${p.preview ? `<img src="${p.preview}" alt="The receipt">` : ''}<i class="sn-c tl"></i><i class="sn-c tr"></i><i class="sn-c bl"></i><i class="sn-c br"></i><div class="sn-scan"></div></div>
+        <p class="sn-status" aria-live="polite">Reading the shop, the date and the total…</p>`
+      : `${snapStepsHtml(1)}
         ${p.error ? `<div class="sn-error">${escHtml(p.error)}</div>` : ''}
-        <label class="btn primary full sn-pick">${ic('photo', 18)} Take or pick a photo<input type="file" accept="image/*" capture="environment" onchange="snapRead(this.files[0])"></label>
-        <button class="link-btn" style="margin-top:12px;font-size:12px;" onclick="snapForgetKey()">Change or remove my Claude key</button>`}`;
+        <label class="sn-drop sn-frame" ondragover="event.preventDefault();this.classList.add('over')" ondragleave="this.classList.remove('over')" ondrop="event.preventDefault();this.classList.remove('over');snapRead(event.dataTransfer.files[0])">
+          <i class="sn-c tl"></i><i class="sn-c tr"></i><i class="sn-c bl"></i><i class="sn-c br"></i>
+          <span class="sn-drop-ic">${ic('receipt', 30)}</span>
+          <b>Take or pick a photo</b>
+          <span class="dim">or drop it here. The whole receipt, flat and sharp.</span>
+          <input type="file" accept="image/*" capture="environment" onchange="snapRead(this.files[0])" aria-label="Take or pick a photo of the receipt">
+        </label>
+        <p class="dim sn-note">The photo is sent to Claude to read it, and kept as the receipt. Nothing is saved until you check the form.</p>
+        <button class="link-btn" style="margin-top:4px;font-size:12px;" onclick="snapForgetKey()">Change or remove my Claude key</button>`}`;
   };
   window.snapRead = async function (file) {
     if (!file) return;
