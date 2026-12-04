@@ -1144,3 +1144,6 @@ button.nwb-row:hover .nwb-l b { text-decoration: underline; text-underline-offse
 .pkp-of { opacity: .8; }
 .pkp-more { margin-top: 10px; }
 .pkp-move { padding-top: 7px; padding-bottom: 7px; }
+.gp-close { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; margin-top: 8px; padding: 6px 12px; border-radius: 999px; background: var(--fx-ink); color: var(--fx-paper); font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.gp-close:hover { opacity: .88; }
+.gp-close:focus-visible { outline: 2px solid var(--fx-ink); outline-offset: 2px; }

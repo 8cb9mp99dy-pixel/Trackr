@@ -40,6 +40,12 @@ if (typeof module !== 'undefined' && module.exports) {
   };
 
   window.goalEntries = goalEntries; // the Overview's Goals tile
+  // Action required: a reached goal with its pocket still open.
+  if (window.__attention) window.__attention.push(() => (typeof goalsToClose === 'function' ? goalsToClose() : []).flatMap(({ e, list }) => list.map(x => ({
+    key: `goal-close:${e.id}:${x.p.id}`, icon: `<span class="add-ic">${ic('target', 16)}</span>`, name: `${escHtml(e.name)} is reached: close its pocket?`,
+    detail: `${escHtml(x.p.name)} (${escHtml(x.a.name)}) still holds ${fmtMoney(+x.p.amountSaved || 0, x.a.currency)}. Closing asks where the money goes.`,
+    actions: [{ label: 'Close the pocket', onclick: `closeModal();openPocketClose('${escHtml(x.a.id)}','${escHtml(x.p.id)}')`, primary: true }],
+  }))));
   /* ---- The overview ---- */
   window.goalsOverviewHtml = function () {
     const all = goalEntries().filter(e => e.s.target > 0);
@@ -69,6 +75,13 @@ if (typeof module !== 'undefined' && module.exports) {
   };
 
   /* ---- The list ---- */
+  /* A goal reached whose pocket is still open: offer to close it (4 Dec 2026, asked for). */
+  const toClose = e => {
+    if (!(e.s.status === 'done' || e.s.reachedAt)) return [];
+    const g = (data.goals || []).find(x => x.id === e.id);
+    return g && typeof goalPockets === 'function' ? goalPockets(g).filter(x => x && x.p && !x.p.closed) : [];
+  };
+  window.goalsToClose = () => goalEntries().map(e => ({ e, list: toClose(e) })).filter(x => x.list.length);
   window.goalsListHtml = function () {
     const card = e => {
       const [label, tone] = GOAL_STATUS[e.s.status] || GOAL_STATUS.none;
@@ -78,6 +91,7 @@ if (typeof module !== 'undefined' && module.exports) {
         <span class="gp-card-top">${tile(e)}<span class="gp-card-name"><b>${escHtml(e.name)}</b><span>${escHtml(when)}${pace}</span></span><span class="status-pill ${tone}">${label}</span></span>
         <span class="gp-amts"><b>${fmtMoney(e.s.current)}</b><span>of ${fmtMoney(e.s.target)}</span><em>${e.s.pct.toFixed(0)}%</em></span>
         <span class="goal-bar gp-bar"><span style="width:${e.s.pct.toFixed(1)}%;"></span></span>
+        ${toClose(e).map(x => `<span class="gp-close" role="button" tabindex="0" onclick="event.stopPropagation();openPocketClose('${escHtml(x.a.id)}','${escHtml(x.p.id)}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();openPocketClose('${escHtml(x.a.id)}','${escHtml(x.p.id)}');}">${ic('check', 13)} Close the pocket ${escHtml(x.p.name)}</span>`).join('')}
       </button>`;
     };
     const all = goalEntries(), open = all.filter(e => !e.s.reachedAt), closed = all.filter(e => e.s.reachedAt);
