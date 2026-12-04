@@ -856,8 +856,8 @@ html.tx-dragging, html.tx-dragging * { cursor: grabbing !important; }
 .ov-recent .tx-orig { display: block; font-size: 11px; font-weight: 500; color: var(--fx-dim); }
 
 /* ---- News (news.js) ---- */
-.nw-head { margin-bottom: 10px; }
-.nw-head .eyebrow { margin: 0; }
+.news-head { margin-bottom: 10px; }
+.news-head .eyebrow { margin: 0; }
 .nw-empty { font-size: 13px; color: var(--fx-dim); padding: 18px 0; }
 .nw a { color: var(--fx-ink); text-decoration: none; }
 .nw-top { display: flex; flex-direction: column; gap: 10px; margin-bottom: 6px; }
@@ -1108,3 +1108,22 @@ html.tx-dragging, html.tx-dragging * { cursor: grabbing !important; }
 .mk-spark path.down { stroke: var(--negative); }
 .mk-follow { font-size: 12px; align-self: flex-start; }
 .mk-src { font-size: 11.5px; margin-top: 10px; }
+
+/* ---- Why your net worth moved: a bridge (nwmoves.js, 4 Dec 2026) ---- */
+.nwb-story { font-size: 15px; line-height: 1.5; margin: 12px 0 14px; }
+.nwb { display: flex; flex-direction: column; }
+.nwb-row { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.4fr) auto; gap: 14px; align-items: center; padding: 9px 0; border: 0; border-top: 1px solid var(--fx-line); background: none; color: var(--fx-ink); font-family: var(--font-text); text-align: left; width: 100%; }
+button.nwb-row { cursor: pointer; }
+button.nwb-row:hover .nwb-l b { text-decoration: underline; text-underline-offset: 3px; }
+.nwb-l { display: flex; flex-direction: column; min-width: 0; }
+.nwb-l b { font-size: 13.5px; }
+.nwb-l small { font-size: 11.5px; color: var(--fx-dim); }
+.nwb-track { position: relative; height: 14px; }
+.nwb-track i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: var(--fx-ink); }
+.nwb-row.start .nwb-track i, .nwb-row.end .nwb-track i { opacity: .22; }
+.nwb-row.step.up .nwb-track i { background: var(--positive); }
+.nwb-row.step.down .nwb-track i { background: var(--negative); }
+.nwb-v { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; font-size: 13.5px; }
+.nwb-row.end { border-top: 1px solid var(--fx-line-strong); }
+.nwb-row.end .nwb-v { font-size: 15px; }
+@media (max-width: 599px) { .nwb-row { grid-template-columns: minmax(0, 1fr) auto; } .nwb-track { grid-column: 1 / -1; grid-row: 2; } }

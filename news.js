@@ -133,7 +133,7 @@ if (typeof module !== 'undefined' && module.exports) {
     setTimeout(() => marketsRefresh(), 0);
     let cur = {}; try { cur = JSON.parse(localStorage.getItem(MK_KEY) || '{}') || {}; } catch (e) {}
     const list = cur.moves || [];
-    const head = `<div class="row-flex nw-head"><div class="eyebrow">Big moves today · crypto</div>${list.length ? `<span class="dim" style="font-size:11.5px;">${escHtml(ago(new Date(cur.at).toISOString()))} <button class="link-btn" onclick="marketsRefresh(true)" aria-label="Refresh the market moves">${ic('refresh', 13)}</button></span>` : ''}</div>`;
+    const head = `<div class="row-flex news-head"><div class="eyebrow">Big moves today · crypto</div>${list.length ? `<span class="dim" style="font-size:11.5px;">${escHtml(ago(new Date(cur.at).toISOString()))} <button class="link-btn" onclick="marketsRefresh(true)" aria-label="Refresh the market moves">${ic('refresh', 13)}</button></span>` : ''}</div>`;
     if (!list.length) return `<div class="card mk">${head}<div class="nw-empty">The biggest moves of the day show here when you're online.</div></div>`;
     return `<div class="card mk">${head}<div class="mk-grid">${list.map(x => {
       const up = x.pct >= 0, d = newsSpark(x.line, 120, 36);
@@ -153,7 +153,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const kinds = kind === 'both' ? ['markets', 'crypto'] : [kind];
     kinds.forEach(k => setTimeout(() => newsRefresh(k), 0));
     const items = newsMerge(kinds.map(k => newsItems(k)), opts.max || 8);
-    const head = `<div class="row-flex nw-head"><div class="eyebrow">${escHtml(opts.title || 'News')}</div>${items.length ? `<button class="link-btn" onclick="${kinds.map(k => `newsRefresh('${k}',true)`).join(';')}" aria-label="Refresh the news">${ic('refresh', 14)}</button>` : ''}</div>`;
+    const head = `<div class="row-flex news-head"><div class="eyebrow">${escHtml(opts.title || 'News')}</div>${items.length ? `<button class="link-btn" onclick="${kinds.map(k => `newsRefresh('${k}',true)`).join(';')}" aria-label="Refresh the news">${ic('refresh', 14)}</button>` : ''}</div>`;
     if (!items.length) return `<div class="card nw ${opts.cls || ''}">${head}<div class="nw-empty">Headlines show here when you're online.</div></div>`;
     const link = (it, inner, cls) => `<a class="${cls}" href="${attr(it.link)}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
     if (opts.layout === 'strip') {
