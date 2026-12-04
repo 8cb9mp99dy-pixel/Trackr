@@ -42,7 +42,7 @@
       })];
   }
   function monthlySheets(txs) {
-    const by = {}, byCat = {};
+    const by = {}, byCat = {}, byCatMonth = {};
     txs.forEach(t => {
       const m = str(t.date).slice(0, 7); if (!m) return;
       const o = by[m] = by[m] || { income: 0, expense: 0, invested: 0, count: 0 };
@@ -55,6 +55,7 @@
         const [c, s] = catLabel(t), k = [m, t.type, c, s].join('|');
         const x = byCat[k] = byCat[k] || { m, type: t.type, c, s, sum: 0, n: 0 };
         x.sum += eur; x.n++;
+        if (t.type === 'expense') { const y = byCatMonth[m] = byCatMonth[m] || {}; y[c || 'No category'] = (y[c || 'No category'] || 0) + eur; }
       }
     });
     const months = Object.keys(by).sort();
@@ -62,7 +63,7 @@
       months.map(m => { const o = by[m]; return [m, r2(o.income), r2(o.expense), r2(o.income - o.expense), o.income > 0 ? pct((o.income - o.expense) / o.income * 100) : '', r2(o.invested), o.count]; })];
     const cats = ['Monthly by category', ['Month', 'Type', 'Category', 'Sub-category', 'Total EUR', 'Transactions'],
       Object.values(byCat).sort((a, b) => (a.m < b.m ? -1 : a.m > b.m ? 1 : b.sum - a.sum)).map(x => [x.m, x.type, x.c, x.s, r2(x.sum), x.n])];
-    return { monthly, cats, by, months };
+    return { monthly, cats, by, months, byCatMonth };
   }
   function summarySheet(M) {
     const rows = [];
@@ -148,6 +149,7 @@
     return ['VAT', ['Quarter', 'From', 'To', 'Deadline', 'VAT on invoices', 'VAT in income without invoice', 'VAT on business expenses', 'To pay', 'Paid', 'Paid on'], rows];
   }
   const SHEET_GUIDE = {
+    'Charts': 'Real Excel charts: money in and out per month, net worth at the end of each month, where the money went over the last 12 months. They are drawn from the cells beside them.',
     'Summary': "Today's key numbers and monthly averages. Start here.",
     'Monthly': 'One row per month: income, spending, net, savings rate, money sent to investments.',
     'Monthly by category': 'One row per month × category × sub-category: totals, to compare spending over time.',
@@ -206,23 +208,64 @@
     // The detailed sheets of the Excel backup, minus the ones rebuilt above.
     const skip = new Set(['Accounts', 'Pockets', 'Transactions', 'Goals', 'Net worth history']);
     const more = typeof TrackrExcelBackup !== 'undefined' ? TrackrExcelBackup.readableSheets(data).filter(([n]) => !skip.has(n)) : [];
-    return { all: mine.concat(more), txs };
+    return { all: mine.concat(more), txs, M };
   }
-  /* The workbook, without saving it (also used by the tests). */
+  /* "Charts": the last 24 months (in, out, net, net worth at the month's end) and where the money
+     went over the last 12 months, with real Excel charts drawn from these cells (xlsx-charts.js,
+     added once the file is written). Returns the sheet and the charts that go on it. */
+  function chartsSheet(M) {
+    const months = M.months.filter(m => m <= todayYmd().slice(0, 7)).slice(-24);
+    const hist = (data.history || []).filter(h => h.date && isFinite(+h.netWorth)).slice().sort((a, b) => (a.date < b.date ? -1 : 1));
+    const nwAt = m => { let v = ''; hist.forEach(h => { if (h.date.slice(0, 7) <= m) v = r2(h.netWorth); }); return v; };
+    const from = (() => { const d = ymdToDate(todayYmd()); d.setDate(1); d.setMonth(d.getMonth() - 11); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })();
+    const spent = {};
+    Object.keys(M.byCatMonth).forEach(m => { if (m >= from) Object.entries(M.byCatMonth[m]).forEach(([c, v]) => { spent[c] = (spent[c] || 0) + v; }); });
+    const cats = Object.entries(spent).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 12);
+    const rows = [['Month', 'Income EUR', 'Spending EUR', 'Net EUR', 'Net worth EUR (end of month)', '', 'Spending by category, last 12 months', 'Total EUR']];
+    const n = Math.max(months.length, cats.length);
+    for (let i = 0; i < n; i++) {
+      const m = months[i], o = m ? M.by[m] : null, c = cats[i];
+      rows.push([m || '', o ? r2(o.income) : '', o ? r2(o.expense) : '', o ? r2(o.income - o.expense) : '', m ? nwAt(m) : '', '', c ? c[0] : '', c ? r2(c[1]) : '']);
+    }
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    ws['!cols'] = [{ wch: 10 }, { wch: 12 }, { wch: 13 }, { wch: 11 }, { wch: 26 }, { wch: 2 }, { wch: 34 }, { wch: 11 }];
+    const charts = [], k = months.length + 1;
+    if (months.length) {
+      charts.push({ type: 'col', title: 'Money in and out per month', cat: `'Charts'!$A$2:$A$${k}`, series: [
+        { name: "'Charts'!$B$1", val: `'Charts'!$B$2:$B$${k}`, color: '2A78D6' },
+        { name: "'Charts'!$C$1", val: `'Charts'!$C$2:$C$${k}`, color: 'EB6834' }] });
+      if (months.some(m => nwAt(m) !== '')) charts.push({ type: 'line', title: 'Net worth at the end of each month', cat: `'Charts'!$A$2:$A$${k}`, series: [{ name: "'Charts'!$E$1", val: `'Charts'!$E$2:$E$${k}`, color: '6250D6' }] });
+    }
+    if (cats.length) charts.push({ type: 'bar', title: 'Where the money went (last 12 months)', cat: `'Charts'!$G$2:$G$${cats.length + 1}`, series: [{ name: "'Charts'!$H$1", val: `'Charts'!$H$2:$H$${cats.length + 1}`, color: '00968F' }] });
+    charts.forEach((ch, i) => { ch.from = { col: 9, row: i * 18 }; ch.to = { col: 19, row: i * 18 + 17 }; });
+    return { ws, charts };
+  }
+  /* The workbook, without saving it (also used by the tests). wb.trackrCharts: the charts for
+     sheet 2 ("Charts"), added to the bytes by trackrAiBytes. */
   window.buildAiWorkbook = function () {
-    const { all, txs } = allSheets();
+    const { all, txs, M } = allSheets();
     const wb = XLSX.utils.book_new();
-    const rm = XLSX.utils.aoa_to_sheet(readMe(all, txs));
+    const rm = XLSX.utils.aoa_to_sheet(readMe([['Charts']].concat(all), txs));
     rm['!cols'] = [{ wch: 26 }, { wch: 110 }];
     XLSX.utils.book_append_sheet(wb, rm, 'Read me');
+    const ch = chartsSheet(M);
+    XLSX.utils.book_append_sheet(wb, ch.ws, 'Charts');
+    wb.trackrCharts = ch.charts;
     all.forEach(([name, header, rows]) => XLSX.utils.book_append_sheet(wb, sheetFrom(header, rows), name.slice(0, 31)));
     return wb;
+  };
+  /* The file's bytes, with the charts on "Charts" (sheet 2). If adding them fails, the workbook
+     still goes out without them. */
+  window.trackrAiBytes = function (wb) {
+    const bytes = XLSX.write(wb, { bookType: 'xlsx', type: 'array', compression: true });
+    if (typeof xlsxAddCharts !== 'function' || !(wb.trackrCharts || []).length) return bytes;
+    try { return xlsxAddCharts(XLSX, bytes, 2, wb.trackrCharts); } catch (e) { console.warn('Charts left out of the export', e); return bytes; }
   };
   window.exportForAI = async function () {
     if (typeof privacyOn === 'function' && privacyOn() && !confirm('Amounts are hidden on screen, but this file will contain the real amounts. Make it anyway?')) return;
     try {
       const wb = buildAiWorkbook();
-      const bytes = XLSX.write(wb, { bookType: 'xlsx', type: 'array', compression: true });
+      const bytes = trackrAiBytes(wb);
       const name = `Trackr-all-data-${todayYmd()}.xlsx`;
       const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
       const url = URL.createObjectURL(blob);
