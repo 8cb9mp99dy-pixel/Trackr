@@ -20,6 +20,12 @@
  * An income that was split (or skipped) keeps { split: { at, skipped?, transfers: [ids] } }.
  * The first half is pure and tested in Node (tests/unit/allocation.test.js).
  *
+ * Option B (4 Dec 2026, the user's choice): the pie is big; tap a slice and a panel opens under it
+ * (− 5 % / + 5 %, where it goes, remove). Checks above the list say what takes too much room (over
+ * 100 %, more than a pocket's goal still needs), what has no place (the % left, it stays in the
+ * account) and how much a goal still misses after this payment, with "Add exactly what's missing"
+ * (`ipFill`: the % that sends just that, `ipPctFor`, never more than what is free).
+ *
  * Its own page (Money → Income plan, goPage('income'), 2 Nov 2026): everything on one page, no
  * steps and no Save button. You edit a copy (ui.ipDraft); a moment after each change it is written
  * to the plan and saved (ipCommit), with Undo. With no parts yet, a quick setup asks three things
@@ -132,7 +138,19 @@ function planFollowPockets(plan, pocketState, day) {
   });
   return changed;
 }
-if (typeof module !== 'undefined' && module.exports) module.exports = { VAT_RATE, incomeSplit, vatSplit, largestRemainder, capPercents, goalImpact, vatQuarterRange, planFollowPockets };
+/* The % of `base` (what is split) that sends at least `missing` €, never more than `free` %.
+   Kept to 0.0001 % (a cent of a €10,000 payment), rounded UP so the cents cut down by the split never
+   leave the goal a cent short. */
+function ipPctFor(missing, base, free) {
+  const m = Math.max(0, +missing || 0), b = +base || 0, f = Math.max(0, +free || 0);
+  if (!(b > 0) || !(m > 0)) return { pct: 0, capped: false };
+  const k = 1e4, cents = Math.round(b * 100), want = Math.round(m * 100);
+  let u = Math.ceil(want / cents * 100 * k - 1e-6); // the % in 1/10,000ths
+  while (Math.floor(cents * (u / k) / 100 + 1e-9) < want && u < 100 * k) u++;
+  const pct = u / k;
+  return pct > f + 1e-9 ? { pct: Math.floor(f * k) / k, capped: true } : { pct, capped: false };
+}
+if (typeof module !== 'undefined' && module.exports) module.exports = { VAT_RATE, incomeSplit, vatSplit, largestRemainder, capPercents, goalImpact, vatQuarterRange, planFollowPockets, ipPctFor };
 
 if (typeof window !== 'undefined') {
   /* KOR (VAT exemption): a setting, synced like the others. Only new splits follow it. */
@@ -535,8 +553,10 @@ if (typeof window !== 'undefined') {
       <div class="card ip-card ip-split-card">
       <div class="ip-split-grid"><div class="ip-split-pie">
       ${splitDonutHtml(ipDonutModel(d, ex))}
-      <div class="sd-hint">Drag a handle between two slices${matchMedia('(pointer: coarse)').matches ? ' (hold still first for 1 % steps)' : ' (Shift for 1 % steps)'}, or tap a slice.</div>
+      <div class="sd-hint">Tap a slice to change it, or drag a handle between two slices${matchMedia('(pointer: coarse)').matches ? ' (hold still first for 1 % steps)' : ' (Shift for 1 % steps)'}.</div>
+      ${ipSelectedHtml(d, ex)}
       </div><div class="ip-split-side">
+      ${ipChecksHtml(d, ex)}
       <div class="tx-label">${d.vatOn && !ex.kor ? 'After VAT, how do you split the rest?' : 'How do you split it?'}</div>
       <div class="ip-parts" data-sortable>
         ${d.parts.map((x, i) => `
@@ -700,6 +720,68 @@ if (typeof window !== 'undefined') {
       return `<span><i style="background:${ipPartColor(a, k)}"></i>${escHtml(ipPartName(a))} <b>${pcts[k]}%</b> ${amt(a)}</span>`
         + (b ? `<span><i style="background:${ipPartColor(b, k + 1)}"></i>${escHtml(ipPartName(b))} <b>${pcts[k + 1]}%</b> ${amt(b)}</span>` : `<span><i class="rest"></i>Stays <b>${Math.round((100 - used) * 100) / 100}%</b> ${fmtMoney(ex.rest)}</span>`);
     },
+  };
+  /* ---- Option B: the tapped slice, and the checks (4 Dec 2026) ---- */
+  const ipGoalOf = (x, amount) => {
+    const P = ipPlaceInfo(x.to);
+    if (P.kind !== 'pk' || !(P.target > 0) || (P.ccy && P.ccy !== 'EUR')) return null;
+    const missing = r2(Math.max(0, P.target - P.balance));
+    return { P, missing, after: r2(missing - (+amount || 0)) };
+  };
+  const ipAmountOf = (ex, x) => (ex.lines.find(l => l.step.id === x.id) || { amount: 0 }).amount;
+  window.ipSelectedHtml = function (d, ex) {
+    const i = d.sel, x = i != null ? d.parts[i] : null;
+    if (!x) return `<div class="ip-selpanel empty dim">Tap a slice: it opens here.</div>`;
+    const a = ipAmountOf(ex, x), G = ipGoalOf(x, a);
+    return `<div class="ip-selpanel" style="--c:${ipPartColor(x, i)}">
+      <div class="ip-sel-top"><span class="eyebrow">Selected slice</span><button class="icon-btn-round" aria-label="Close the slice" onclick="ipHostSelect(null)">${ic('x', 14)}</button></div>
+      <div class="ip-sel-main"><span class="ip-sel-dot"></span><b class="ip-sel-name">${escHtml(ipPartName(x))}</b><span class="ip-sel-pct">${Math.round((+x.pct || 0) * 100) / 100}%</span></div>
+      <div class="ip-sel-amt">${fmtMoney(a)} of ${fmtMoney(ex.base)}</div>
+      ${G ? `<div class="ip-sel-goal ${G.after < -0.004 ? 'over' : G.after > 0.004 ? 'gap' : 'done'}">${G.missing <= 0.004 ? 'Goal already reached' : G.after > 0.004 ? `${fmtMoney(G.after)} still missing for ${escHtml(G.P.name)} after this` : G.after < -0.004 ? `${fmtMoney(-G.after)} more than ${escHtml(G.P.name)} needs` : `Fills ${escHtml(G.P.name)} exactly`}</div>` : ''}
+      <div class="ip-sel-btns">
+        <button class="btn small" onclick="ipNudge(${i}, -5)" aria-label="5 % less">− 5 %</button>
+        <button class="btn small" onclick="ipNudge(${i}, 5)" aria-label="5 % more">+ 5 %</button>
+        <button class="btn small" onclick="ipPick(${i})">${ic('chevronDown', 13)} Place</button>
+        ${G && Math.abs(G.after) > 0.004 && G.missing > 0.004 ? `<button class="btn small primary" onclick="ipFill(${i})">${G.after > 0 ? 'Add exactly what’s missing' : 'Cut to what’s needed'}</button>` : ''}
+      </div>
+    </div>`;
+  };
+  window.ipHostSelect = function (i) { const d = D(); d.sel = i; d.liftAt = Date.now(); render(); };
+  window.ipNudge = function (i, delta) {
+    const d = D(); if (!d.parts[i]) return;
+    ipRemember();
+    const c = sdClampPart(d.parts.map(x => +x.pct || 0), i, Math.max(0, Math.round(((+d.parts[i].pct || 0) + delta) * 100) / 100));
+    d.parts[i].pct = c.value;
+    if (c.clamped) d.shake = Date.now();
+    render();
+  };
+  /* The part sends exactly what its pocket's goal still misses (more if the plan has no room: as
+     much as is free; less if it sent too much). */
+  window.ipFill = function (i) {
+    const d = D(), x = d.parts[i]; if (!x) return;
+    const { ex } = ipPreview(d), G = ipGoalOf(x, ipAmountOf(ex, x)); if (!G) return;
+    const others = d.parts.reduce((t, y, j) => t + (j === i ? 0 : +y.pct || 0), 0);
+    const r = ipPctFor(G.missing, ex.base, 100 - others);
+    ipRemember();
+    x.pct = r.pct;
+    if (r.capped) d.shake = Date.now();
+    d.sel = i;
+    render();
+  };
+  window.ipChecksHtml = function (d, ex) {
+    const total = Math.round(d.parts.reduce((t, x) => t + (+x.pct || 0), 0) * 100) / 100;
+    const items = [];
+    if (total > 100) items.push(`<div class="ip-chk bad">${ic('alert', 14)}<span><b>Too much:</b> the parts add up to ${total}%. Lower one to 100% or less.</span></div>`);
+    d.parts.forEach((x, i) => {
+      const a = ipAmountOf(ex, x), G = ipGoalOf(x, a);
+      if (!G || G.missing <= 0.004) return;
+      if (G.after < -0.004) items.push(`<div class="ip-chk bad">${ic('alert', 14)}<span><b>${escHtml(ipPartName(x))}</b> sends ${fmtMoney(-G.after)} more than its goal needs (${fmtMoney(G.missing)} left to reach ${fmtMoney(G.P.target)}).</span><button class="btn small" onclick="ipFill(${i})">Cut to ${fmtMoney(G.missing)}</button></div>`);
+      else if (G.after > 0.004) items.push(`<div class="ip-chk gap">${ic('target', 14)}<span><b>${escHtml(ipPartName(x))}</b>: ${fmtMoney(G.after)} still missing for its goal after this payment.</span><button class="btn small primary" onclick="ipFill(${i})">Add exactly what’s missing</button></div>`);
+    });
+    const free = Math.max(0, Math.round((100 - Math.min(100, total)) * 100) / 100);
+    if (free >= 0.5 && total <= 100) items.push(`<div class="ip-chk free">${ic('info', 14)}<span><b>${free}% has no place</b> (${fmtMoney(ex.rest)}): it stays in the account. Give it a part if you want it to go somewhere.</span><button class="btn small" onclick="ipAddPart()">Give it a part</button></div>`);
+    if (!items.length) return `<div class="ip-checks ok">${ic('check', 14)} Every euro has a place.</div>`;
+    return `<div class="ip-checks" role="group" aria-label="Checks">${items.join('')}</div>`;
   };
   /* Focusing a row lights up its slice (without redrawing the window, so the field keeps focus). */
   window.ipRowFocus = function (i) {

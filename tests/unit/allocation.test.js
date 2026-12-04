@@ -163,3 +163,13 @@ test('a finished pocket leaves the plan, and comes back where it was when reopen
   assert.strictEqual(planFollowPockets(p, state, '2026-12-05'), false);
   assert.strictEqual(p.paused.length, 1);
 });
+
+test('ipPctFor: the % that sends at least what is missing, never more than what is free', () => {
+  const { ipPctFor, incomeSplit } = require('../../allocation.js');
+  const r = ipPctFor(123.45, 1000, 100);
+  assert.strictEqual(r.capped, false);
+  const ex = incomeSplit(1000, 'c', [{ id: 'a', pct: r.pct, to: 'pk:x:y' }]);
+  assert.strictEqual(ex.lines[0].amount, 123.45);
+  assert.deepStrictEqual(ipPctFor(800, 1000, 50), { pct: 50, capped: true });
+  assert.deepStrictEqual(ipPctFor(0, 1000, 100), { pct: 0, capped: false });
+});

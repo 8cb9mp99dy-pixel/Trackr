@@ -1033,3 +1033,29 @@ html.tx-dragging, html.tx-dragging * { cursor: grabbing !important; }
   .bg3-dots i.on { opacity: .9; }
 }
 @media (prefers-reduced-motion: reduce) { .bg-env-bar i { animation: none; } }
+
+/* ---- Income plan, option B (allocation.js, 4 Dec 2026) ---- */
+.ip-split-grid { grid-template-columns: minmax(0, 400px) minmax(0, 1fr); }
+.ip-split-pie .sd-wrap:not(.small) { width: min(100%, 380px); }
+.ip-selpanel { margin-top: 12px; padding: 14px; border: 1px solid var(--fx-line); border-left: 4px solid var(--c, var(--fx-ink)); border-radius: var(--radius-md); background: var(--fx-fill); display: flex; flex-direction: column; gap: 8px; }
+.ip-selpanel.empty { border-left-width: 1px; border-style: dashed; text-align: center; font-size: 13px; background: none; }
+.ip-sel-top { display: flex; justify-content: space-between; align-items: center; }
+.ip-sel-top .eyebrow { margin: 0; }
+.ip-sel-top .icon-btn-round { width: 26px; height: 26px; }
+.ip-sel-main { display: flex; align-items: center; gap: 10px; }
+.ip-sel-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); flex: none; }
+.ip-sel-name { font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.ip-sel-pct { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.ip-sel-amt { font-size: 13px; color: var(--fx-dim); font-variant-numeric: tabular-nums; }
+.ip-sel-goal { font-size: 12.5px; font-weight: 600; }
+.ip-sel-goal.over { color: var(--negative); }
+.ip-sel-goal.done { color: var(--positive); }
+.ip-sel-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.ip-checks { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.ip-checks.ok { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--positive); font-weight: 600; }
+.ip-chk { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border-radius: var(--radius-md); font-size: 13px; line-height: 1.4; border: 1px solid var(--fx-line); background: var(--fx-fill); }
+.ip-chk.bad { border-color: color-mix(in srgb, var(--negative) 55%, transparent); }
+.ip-chk.bad > svg { color: var(--negative); }
+.ip-chk.gap { border-style: dashed; border-color: var(--fx-line-strong); }
+.ip-chk.free { border-style: dashed; }
+@media (max-width: 899px) { .ip-split-grid { grid-template-columns: minmax(0, 1fr); } .ip-chk { grid-template-columns: auto minmax(0, 1fr); } .ip-chk .btn { grid-column: 2; justify-self: start; } }
