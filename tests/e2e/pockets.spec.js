@@ -7,6 +7,7 @@ const { openApp } = require('./helpers');
 /* Demo Bank Current with three more pockets, each holding a round amount. */
 async function setUp(page) {
   const errors = await openApp(page);
+  await page.evaluate(() => { ui.ibView = 'list'; }); // these check the list view
   page.on('dialog', d => d.accept());
   await page.evaluate(() => {
     const a = data.accounts[0];

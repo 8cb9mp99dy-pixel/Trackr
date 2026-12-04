@@ -26,6 +26,7 @@ function fakeSupabase(page) {
 
 test('Claude inbox: make a key, review, add an expense and a buy, reject, paste', async ({ page }) => {
   const errors = await openApp(page);
+  await page.evaluate(() => { ui.ibView = 'list'; }); // these check the list view
   const sb = fakeSupabase(page);
   page.on('dialog', d => d.accept());
   await page.evaluate(u => saveSupabaseSyncConfig({ url: u, anonKey: 'test-anon-not-real', secret: 'test-secret-not-real', lastSeenUpdatedAt: null, pending: true }), URL);
@@ -109,6 +110,7 @@ test('Claude inbox: make a key, review, add an expense and a buy, reject, paste'
 /* A bank statement with part of it already in Trackr. */
 async function statement(page) {
   const errors = await openApp(page);
+  await page.evaluate(() => { ui.ibView = 'list'; }); // these check the list view
   const sb = fakeSupabase(page);
   await page.evaluate(u => { saveSupabaseSyncConfig({ url: u, anonKey: 'test-anon-not-real', secret: 'test-secret-not-real', lastSeenUpdatedAt: null, pending: true }); data.settings.inboxChannels = { claude: '2026-10-18' }; }, URL);
   const ids = await page.evaluate(() => {
@@ -218,7 +220,7 @@ test('Edit: your changes stay in review until you add them, and a reject can be 
   await expect(page.locator('.ib-gone')).toContainText('Demo Unknown Shop');
   await expect(page.locator('.ib-gone')).toContainText('7.00');
   await expect.poll(() => sb.items.filter(x => x.status === 'rejected').length).toBe(1);
-  await page.getByRole('button', { name: 'Put back' }).click();
+  await page.getByRole('button', { name: 'Check again' }).click();
   await expect(page.locator('.ib-gone')).toHaveCount(0);
   await expect(page.locator('.ib-item', { hasText: 'Edited by you' })).toContainText('7.00');
   expect(await page.evaluate(() => data.inboxRejected)).toEqual([]);
@@ -258,6 +260,7 @@ test('the eye hides every amount on the page, and a phone needs no sideways scro
 
 test('what arrives can\'t act as your edit, and what Claude changes after your edit doesn\'t replace it', async ({ page }) => {
   const errors = await openApp(page);
+  await page.evaluate(() => { ui.ibView = 'list'; }); // these check the list view
   const sb = fakeSupabase(page);
   await page.evaluate(u => { saveSupabaseSyncConfig({ url: u, anonKey: 'test-anon-not-real', secret: 'test-secret-not-real', lastSeenUpdatedAt: null, pending: true }); data.settings.inboxChannels = { claude: '2026-10-18' }; }, URL);
   const o = await page.evaluate(() => { const t = data.budgetTransactions[0]; return { id: t.id, comment: t.comment, cat: data.categories.expense[0].id }; });
@@ -286,6 +289,7 @@ test('what arrives can\'t act as your edit, and what Claude changes after your e
 
 test('Test says when the connector is an older version', async ({ page }) => {
   const errors = await openApp(page);
+  await page.evaluate(() => { ui.ibView = 'list'; }); // these check the list view
   fakeSupabase(page);
   await page.evaluate(u => { saveSupabaseSyncConfig({ url: u, anonKey: 'test-anon-not-real', secret: 'test-secret-not-real', lastSeenUpdatedAt: null, pending: true }); }, URL);
   await page.evaluate(() => { goPage('settings'); ui.settingsOpenSections = { claude: true }; render(); });

@@ -915,6 +915,7 @@ if (typeof module !== 'undefined' && module.exports) {
         if (ids.length) await supabaseRpc('inbox_resolve', { secret: c.secret, ids, status });
       }
       const list = await supabaseRpc('inbox_list', { secret: c.secret }) || [];
+      inboxAnnounce(list);
       const locals = state.items.filter(x => x.local);
       state.items = list.map(x => ({ id: x.id, channel: x.channel, item: inboxClean(x.item), source: x.source, created_at: x.created_at })).concat(locals);
       // Only what was sent: an answer given while this ran goes out on the next round.
@@ -935,6 +936,22 @@ if (typeof module !== 'undefined' && module.exports) {
     if (again) inboxRefresh();
   }
   window.inboxRefresh = inboxRefresh;
+  /* Something new arrived (4 Dec 2026, asked for): a note in the notification centre, a phone
+     notification if allowed, and a toast when you're not on the Inbox. Names only, never an amount.
+     The ids already seen are kept on this device; the very first round only learns them. */
+  function inboxAnnounce(list) {
+    const ids = (list || []).map(x => x.id).filter(Boolean);
+    const seen = Array.isArray(state.seen) ? new Set(state.seen) : null;
+    state.seen = ids.slice(-500);
+    if (!seen) return;
+    const fresh = (list || []).filter(x => x.id && !seen.has(x.id));
+    if (!fresh.length) return;
+    const n = fresh.length, from = fresh.some(x => x.channel === 'applepay') ? 'Apple Pay' : 'Claude';
+    if (typeof notifyLog === 'function') notifyLog({ key: 'inbox:' + fresh[0].id, kind: 'inbox', count: n, from });
+    if (typeof systemNotify === 'function') systemNotify('Inbox', `${n} new item${n === 1 ? '' : 's'} from ${from} to review`, 'trackr-inbox');
+    if (ui.page !== 'inbox' && typeof safetyToast === 'function') safetyToast(`<span>${n} new in the Inbox</span><button onclick="safetyToastHide();openInbox()">Review</button>`, { ms: 6000 });
+    if (typeof notifyBadge === 'function') notifyBadge();
+  }
   function resolveItem(id, status, later) {
     if (String(id).startsWith('local_')) state.items = state.items.filter(x => x.id !== id);
     else state.done[id] = status;
@@ -1042,7 +1059,7 @@ if (typeof module !== 'undefined' && module.exports) {
       r.twice = !!first && !m;
       const same = (m && m.level === 'same') || (first && found[first] && found[first].level === 'same');
       r.fail = failed[id] || '';
-      r.status = same ? 'same' : !r.n.ok || r.n.problems.length || m || first || r.fail || r.pair ? 'check' : 'new';
+      r.status = same && !r.x.checkAgain ? 'same' : !r.n.ok || r.n.problems.length || m || first || r.fail || r.pair || r.x.checkAgain ? 'check' : 'new';
     });
     return rows;
   }
@@ -1091,8 +1108,8 @@ if (typeof module !== 'undefined' && module.exports) {
     const type = r.n.draft.type, cats = data.categories[type === 'income' ? 'income' : 'expense'] || [];
     return `<select class="ib-fix" aria-label="Category" onchange="inboxSetCategory('${id}',this.value)"><option value="">Pick a category…</option>${cats.map(c => `<option value="${escHtml(c.id)}">${escHtml(c.name)}</option>${(c.subcategories || []).map(s => `<option value="${escHtml(c.id)}|${escHtml(s.id)}">${escHtml(c.name)} · ${escHtml(s.name)}</option>`).join('')}`).join('')}</select>`;
   };
-  function rowHtml(r) {
-    const { x, n } = r, id = escHtml(x.id), l = itemLine(n), d = n.draft;
+  function rowBits(r) {
+    const { x, n } = r, id = escHtml(x.id), d = n.draft;
     const needsCat = n.form === 'tx' && d.type !== 'transfer' && !d.categoryId;
     const fixes = (n.unknownPockets || []).map((u, i) => `<button class="ib-act" onclick="inboxFixPocket('${id}',${i},'create')">${ic('plus', 14)} Create pocket ${escHtml(u.name)}</button>${u.mainNamed ? '' : `<button class="ib-act" onclick="inboxFixPocket('${id}',${i},'main')">It's the main balance</button>`}`);
     if (r.pair) fixes.push(`<button class="ib-act" title="Together they change nothing. Both move to the Rejected tab." onclick="inboxCancelPair('${id}')">${ic('x', 14)} Reject both</button>`);
@@ -1106,6 +1123,12 @@ if (typeof module !== 'undefined' && module.exports) {
     if (r.claudeChanged) hints.push('<li>Claude changed this after your edit. Your version is kept.</li>');
     if (r.fail) hints.unshift(`<li class="block">${escHtml(r.fail)}</li>`);
     if (n.edited) hints.push('<li>Edited by you.</li>');
+    if (x.checkAgain) hints.unshift('<li>You put this back from Rejected to check it again.</li>');
+    return { needsCat, hints, fixes };
+  }
+  function rowHtml(r) {
+    const { x, n } = r, id = escHtml(x.id), l = itemLine(n);
+    const { needsCat, hints, fixes } = rowBits(r);
     const addLabel = r.status === 'new' || !isAddable(r) ? 'Add' : 'Add anyway';
     return `<div class="ib-item ${n.ok ? '' : 'blocked'}" title="${escHtml(x.local ? 'Pasted' : x.source || '')}">
       <input class="ib-tick" type="checkbox" aria-label="Select ${escHtml(l.title)}" ${isPicked(r) ? 'checked' : ''} onchange="inboxPick('${id}',this.checked)">
@@ -1138,7 +1161,7 @@ if (typeof module !== 'undefined' && module.exports) {
       <div class="ib-mid"><div class="ib-open">${avatarOf(n)}<span class="ib-txt"><b>${escHtml(l.title)}</b><span>${escHtml(l.meta || '—')}</span></span></div></div>
       <div class="ib-end">
         <b class="num ${l.cls}">${l.amount}</b>
-        <span class="ib-btns"><button class="ib-act" onclick="inboxPutBack('${id}')">${ic('refresh', 14)} Put back</button></span>
+        <span class="ib-btns"><button class="ib-act" onclick="inboxPutBack('${id}')" title="It goes back to To check">${ic('refresh', 14)} Check again</button></span>
       </div>
     </div>`;
   }
@@ -1155,6 +1178,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const all = reviewRows(), rows = all.filter(r => r.n.form !== 'snapshot'), shown = shownRows(rows), on = channelsOn();
     const cards = typeof snapBatchesHtml === 'function' ? snapBatchesHtml(all) : '', waitingN = rows.length + (typeof snapBatchCount === 'function' ? snapBatchCount(all) : 0);
     const ctx = ctxForNormalize(), gone = rejectedNow().map(x => ({ x, n: normalized(x, ctx) }));
+    if (ui.ibTop === 'done' && !['same', 'rejected'].includes(ui.ibTab)) ui.ibTab = rows.some(r => r.status === 'same') || !gone.length ? 'same' : 'rejected';
     const tab = ui.ibTab === 'rejected' && gone.length ? 'rejected' : tabOf(rows);
     const count = t => (t === 'rejected' ? gone.length : rows.filter(r => r.status === t).length);
     const waiting = rows.filter(r => r.status !== 'same');
@@ -1167,6 +1191,12 @@ if (typeof module !== 'undefined' && module.exports) {
     const labels = { new: 'New', check: 'To check', same: 'Already in Trackr', rejected: 'Rejected' };
     const nothing = `<div class="card"><div class="empty-state"><div class="title">Nothing to review</div><div class="sub">${on.length ? 'Pay with Apple Pay, or send a screenshot or a statement to your Trackr project in Claude: it shows up here.' : 'Set up Apple Pay or Claude in Settings, or paste what Claude gave you.'}</div></div></div>`;
     const ready = rows.filter(r => r.status === 'new' && isAddable(r));
+    // To do / Done (4 Dec 2026, the user's mix of options C and A): To do shows one item at a time
+    // (swipe right to add, left to reject), or the list; Done holds Already in Trackr and Rejected.
+    const deck = deckRows(rows), todoN = deck.length;
+    const view = inboxViewPref();
+    const top = ui.ibTop === 'done' ? 'done' : 'todo';
+    const deckOn = top === 'todo' && view === 'one' && deck.length > 0;
     return `
     <div class="page surface-light">
       <div class="page-head">
@@ -1187,7 +1217,13 @@ if (typeof module !== 'undefined' && module.exports) {
         <div><div class="eyebrow">Out</div><b class="negative">${fmtMoney(sum(-1))}</b></div>
         <div><div class="eyebrow">Already in Trackr</div><b>${count('same')}</b></div>
       </div>` : ''}
-      <div class="tab-row ib-tabs">${['new', 'check', 'same'].concat(gone.length ? ['rejected'] : []).map(t => `<button class="tab-btn ${tab === t ? 'active' : ''}" onclick="inboxTab('${t}')">${labels[t]} <span class="ib-n">${count(t)}</span></button>`).join('')}</div>
+      <div class="seg-row ib-top" role="group" aria-label="Inbox">
+        <button class="seg ${top === 'todo' ? 'on' : ''}" onclick="inboxTop('todo')">To do <span class="ib-n">${todoN}</span></button>
+        <button class="seg ${top === 'done' ? 'on' : ''}" onclick="inboxTop('done')">Done <span class="ib-n">${count('same') + gone.length}</span></button>
+        ${top === 'todo' && todoN ? `<button class="link-btn ib-view" onclick="inboxView('${view === 'one' ? 'list' : 'one'}')">${ic(view === 'one' ? 'list' : 'maximize', 14)} ${view === 'one' ? 'See as a list' : 'One at a time'}</button>` : ''}
+      </div>
+      ${deckOn ? deckHtml(deck) : `
+      <div class="tab-row ib-tabs"><span class="ib-tg">To do</span>${['new', 'check'].map(t => `<button class="tab-btn ${tab === t ? 'active' : ''}" onclick="inboxTab('${t}')">${labels[t]} <span class="ib-n">${count(t)}</span></button>`).join('')}<span class="ib-tg">Done</span>${['same'].concat(gone.length ? ['rejected'] : []).map(t => `<button class="tab-btn ${tab === t ? 'active' : ''}" onclick="inboxTab('${t}')">${labels[t]} <span class="ib-n">${count(t)}</span></button>`).join('')}</div>
       ${names.length > 1 ? `<div class="ib-sources"><button class="ib-src ${ui.ibSource && names.includes(ui.ibSource) ? '' : 'on'}" onclick="inboxSource('')">All</button>${names.map(s => `<button class="ib-src ${ui.ibSource === s ? 'on' : ''}" onclick="inboxSource('${js(s)}')">${escHtml(s)} <span class="ib-n">${sources[s]}</span></button>`).join('')}</div>` : names.length ? `<div class="ib-from">${escHtml(names[0])}</div>` : ''}
       ${tab === 'same' ? '<div class="ib-note">These match transactions you already have, each one only once. Reject them, or add the one that really is new.</div>' : ''}
       ${tab === 'rejected' ? `<div class="ib-note">None of these went into Trackr. They stay here for 30 days, then they're deleted. Put one back to review it again.</div>${daysHtml(gone, rejectedRowHtml)}` : !rows.length ? (cards ? '' : nothing) : `${daysHtml(shown)}
@@ -1197,10 +1233,75 @@ if (typeof module !== 'undefined' && module.exports) {
         <span class="ib-bar-acts">${tab === 'same'
           ? `${adds.length ? `<button class="btn small" onclick="inboxAddPicked()">Add anyway</button>` : ''}<button class="btn small primary" ${picked.length ? '' : 'disabled'} onclick="inboxRejectPicked()">Reject ${picked.length}</button>`
           : `<button class="btn small" ${picked.length ? '' : 'disabled'} onclick="inboxRejectPicked()">Reject ${picked.length}</button><button class="btn small primary" ${adds.length ? '' : 'disabled'} onclick="inboxAddPicked()">Add ${adds.length}</button>`}</span>
-      </div>`}` : cards ? '' : nothing}
+      </div>`}`}` : cards ? '' : nothing}
     </div>`;
   };
-  window.inboxTab = function (t) { ui.ibTab = t; render(); };
+  window.inboxTab = function (t) { ui.ibTab = t; ui.ibTop = t === 'same' || t === 'rejected' ? 'done' : 'todo'; render(); };
+  window.inboxTop = function (t) { ui.ibTop = t; ui.ibTab = t === 'done' ? 'same' : 'new'; render(); };
+  const VIEW_KEY = 'trackr-inbox-view';
+  window.inboxViewPref = function () { if (ui.ibView) return ui.ibView; try { return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'one'; } catch (e) { return 'one'; } };
+  window.inboxView = function (v) { ui.ibView = v; try { localStorage.setItem(VIEW_KEY, v); } catch (e) {} render(); };
+  /* ---- One at a time (option C): what needs you first, then what's ready. ---- */
+  function deckRows(rows) {
+    const wait = rows.filter(r => r.n.form !== 'snapshot' && (r.status === 'new' || r.status === 'check'));
+    const by = (a, b) => (a.n.draft.date < b.n.draft.date ? 1 : a.n.draft.date > b.n.draft.date ? -1 : 0);
+    return wait.filter(r => r.status === 'check').sort(by).concat(wait.filter(r => r.status === 'new').sort(by));
+  }
+  function deckHtml(deck) {
+    let i = deck.findIndex(r => r.x.id === ui.ibCur);
+    if (i < 0) i = 0;
+    const r = deck[i], { x, n } = r, id = escHtml(x.id), l = itemLine(n), b = rowBits(r);
+    return `<div class="ib-deck">
+      <div class="ib-deck-pos"><span>${i + 1} of ${deck.length}</span>${r.status === 'check' ? '<span class="ib-needs">Needs you</span>' : '<span class="ib-ready">Ready</span>'}</div>
+      <div class="ib-dcard ${n.ok ? '' : 'blocked'}" id="ib-dcard" data-id="${id}" onpointerdown="inboxSwipeStart(event)">
+        <span class="ib-stamp add" aria-hidden="true">Add</span><span class="ib-stamp rej" aria-hidden="true">Reject</span>
+        <div class="ib-dc-src dim">${n.wallet ? walletLineHtml(n) : escHtml(x.local ? 'Pasted' : sourceName(x.source))} · ${escHtml(dayLabel(n.draft.date))}</div>
+        <div class="ib-dc-amt num ${l.cls}">${l.amount}</div>
+        <div class="ib-dc-name">${avatarOf(n)}<span><b>${escHtml(l.title)}</b><span class="dim">${escHtml(l.meta || '—')}</span></span></div>
+        ${b.needsCat ? categoryPicker(r, id) : ''}
+        ${b.hints.length ? `<ul class="ib-probs">${b.hints.join('')}</ul>` : ''}
+        ${b.fixes.length ? `<div class="ib-fixes">${b.fixes.join('')}</div>` : ''}
+      </div>
+      <div class="ib-deck-btns">
+        <button class="btn ib-nav" aria-label="Previous" ${i > 0 ? '' : 'disabled'} onclick="inboxGo('${escHtml(deck[Math.max(0, i - 1)].x.id)}')">${ic('chevronLeft', 16)}</button>
+        <button class="btn" onclick="inboxReject('${id}')">${ic('x', 15)} Reject</button>
+        ${n.form === 'tx' ? `<button class="btn" onclick="inboxOpen('${id}')">${ic('edit', 15)} Edit</button>` : ''}
+        ${n.form === 'tx' ? `<button class="btn primary" ${isAddable(r) ? '' : 'disabled title="Fill in what\'s missing first"'} onclick="inboxAdd('${id}')">${ic('check', 15)} ${r.status === 'new' || !isAddable(r) ? 'Add' : 'Add anyway'}</button>` : ''}
+        <button class="btn ib-nav" aria-label="Next" ${i < deck.length - 1 ? '' : 'disabled'} onclick="inboxGo('${escHtml(deck[Math.min(deck.length - 1, i + 1)].x.id)}')">${ic('chevronRight', 16)}</button>
+      </div>
+      <div class="dim ib-deck-hint">Swipe right to add, left to reject. Nothing is in Trackr until you add it.</div>
+    </div>`;
+  }
+  window.inboxGo = function (id) { ui.ibCur = id; render(); };
+  /* The swipe: the card follows the finger; past a third of its width it goes. */
+  window.inboxSwipeStart = function (e) {
+    if (e.button > 0 || e.target.closest('select, button, input, a, .ib-fixes')) return;
+    const card = e.currentTarget, id = card.dataset.id, x0 = e.clientX, y0 = e.clientY;
+    let dx = 0, going = false;
+    const reduced = typeof motionReduced === 'function' && motionReduced();
+    const move = ev => {
+      dx = ev.clientX - x0;
+      if (!going && Math.abs(dx) < 8) return;
+      if (!going && Math.abs(ev.clientY - y0) > Math.abs(dx)) { end(null); return; }
+      going = true;
+      card.style.transform = `translateX(${dx}px) rotate(${dx / 24}deg)`;
+      card.style.setProperty('--add', Math.max(0, Math.min(1, dx / 120)));
+      card.style.setProperty('--rej', Math.max(0, Math.min(1, -dx / 120)));
+    };
+    const end = ev => {
+      document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', end); document.removeEventListener('pointercancel', end);
+      if (!ev || !going) { card.style.transform = ''; return; }
+      const far = Math.abs(dx) > Math.min(140, card.offsetWidth / 3);
+      if (!far) { card.style.transition = 'transform .2s'; card.style.transform = ''; card.style.setProperty('--add', 0); card.style.setProperty('--rej', 0); return; }
+      const go = () => (dx > 0 ? inboxAdd(id) : inboxReject(id));
+      if (reduced) return go();
+      card.style.transition = 'transform .18s ease-in, opacity .18s';
+      card.style.transform = `translateX(${dx > 0 ? 600 : -600}px) rotate(${dx > 0 ? 18 : -18}deg)`;
+      card.style.opacity = '0';
+      setTimeout(go, 170);
+    };
+    document.addEventListener('pointermove', move); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
+  };
   window.inboxSource = function (s) { ui.ibSource = s; render(); };
   window.inboxPick = function (id, on) { ui.ibPick = ui.ibPick || {}; ui.ibPick[id] = on; render(); };
   window.inboxPickAll = function (on) { ui.ibPick = ui.ibPick || {}; shownRows(reviewRows()).forEach(r => { ui.ibPick[r.x.id] = on; }); render(); };
@@ -1324,9 +1425,11 @@ if (typeof module !== 'undefined' && module.exports) {
   window.inboxPutBack = function (id) {
     const x = (data.inboxRejected || []).find(q => q.id === id); if (!x) return;
     data.inboxRejected = data.inboxRejected.filter(q => q !== x);
-    state.items.push({ id: uid('local'), channel: x.channel, item: x.item, source: x.source, created_at: new Date().toISOString(), local: true });
+    const back = { id: uid('local'), channel: x.channel, item: x.item, source: x.source, created_at: new Date().toISOString(), local: true, checkAgain: true };
+    state.items.push(back);
+    ui.ibTop = 'todo'; ui.ibTab = 'check'; ui.ibCur = back.id; // one at a time: it's the one in front
     saveState(); save(); render();
-    safetyToast('<span>Back in review</span>', { ms: 3000 });
+    safetyToast('<span>Back in To check</span>', { ms: 3000 });
   };
   window.inboxAdd = function (id) {
     const r = reviewRows().find(q => q.x.id === id); if (!r) return;

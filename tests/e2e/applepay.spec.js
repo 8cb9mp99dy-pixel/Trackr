@@ -27,6 +27,7 @@ const pay = (n, item) => ({ id: `00000000-0000-4000-8000-0000000001${String(n).p
 
 test('Apple Pay: token, cards, then review and add what the Shortcut sent', async ({ page }) => {
   const errors = await openApp(page);
+  await page.evaluate(() => { ui.ibView = 'list'; }); // these check the list view
   const sb = fakeSupabase(page);
   page.on('dialog', d => d.accept());
   await page.evaluate(u => saveSupabaseSyncConfig({ url: u, anonKey: 'test-anon-not-real', secret: 'test-secret-not-real', lastSeenUpdatedAt: null, pending: true }), URL);
@@ -124,6 +125,7 @@ test('Apple Pay inbox on a phone, in dark mode, and every amount hides with the 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: 'dark' });
   const errors = await openApp(page);
+  await page.evaluate(() => { ui.ibView = 'list'; }); // these check the list view
   const sb = fakeSupabase(page);
   await page.evaluate(u => {
     saveSupabaseSyncConfig({ url: u, anonKey: 'test-anon-not-real', secret: 'test-secret-not-real', lastSeenUpdatedAt: null, pending: true });

@@ -151,6 +151,7 @@ function notifyEntryHtml(e) {
   else if (e.kind === 'week') { icon = 'calendar'; title = `Your week · ${escHtml(e.label)}`; text = `${fmtMoney(e.out)} out · ${fmtMoney(e.in)} in · ${e.count} transaction${e.count === 1 ? '' : 's'}.`; go = `openWeekSummary('${escHtml(e.start)}')`; }
   else if (e.kind === 'budget') { icon = 'target'; title = `Budget · ${escHtml(e.category)}`; text = e.over ? `${fmtMoney(e.spent)} of ${fmtMoney(e.limit)} — over budget.` : `${Math.round(e.pct)}% of ${fmtMoney(e.limit)} used.`; go = "closeModal();goPage('budget')"; }
   else if (e.kind === 'warranty') { icon = 'file'; title = escHtml(e.title || 'Warranty'); text = escHtml(e.text || ''); go = (data.budgetTransactions || []).some(t => t.id === e.txId) ? `closeModal();openWarrantyTx('${escHtml(e.txId)}')` : ''; }
+  else if (e.kind === 'inbox') { icon = 'bell'; title = 'Inbox'; text = `${e.count} new item${e.count === 1 ? '' : 's'} from ${escHtml(e.from || 'Claude')} to review.`; go = "closeModal();openInbox()"; }
   else if (e.kind === 'watch') { icon = 'trend'; title = escHtml(e.title || 'Price alert'); text = escHtml(e.text || ''); go = "closeModal();goPage('watchlist')"; }
   else { title = escHtml(e.title || 'Notice'); text = escHtml(e.text || ''); }
   return `<div class="ar-row ${e.read ? '' : 'unread'}">

@@ -1059,3 +1059,34 @@ html.tx-dragging, html.tx-dragging * { cursor: grabbing !important; }
 .ip-chk.gap { border-style: dashed; border-color: var(--fx-line-strong); }
 .ip-chk.free { border-style: dashed; }
 @media (max-width: 899px) { .ip-split-grid { grid-template-columns: minmax(0, 1fr); } .ip-chk { grid-template-columns: auto minmax(0, 1fr); } .ip-chk .btn { grid-column: 2; justify-self: start; } }
+
+/* ---- Inbox: To do / Done, one at a time (inbox.js, 4 Dec 2026) ---- */
+.ib-top { display: flex; align-items: center; gap: 4px; margin: 4px 0 14px; flex-wrap: wrap; }
+.ib-top .seg { font-weight: 600; }
+.ib-view { margin-left: auto; font-size: 12.5px; }
+.ib-tg { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--fx-dim); align-self: center; padding: 0 4px 0 10px; }
+.ib-tg:first-child { padding-left: 0; }
+.ib-deck { max-width: 520px; margin: 0 auto 20px; display: flex; flex-direction: column; gap: 12px; }
+.ib-deck-pos { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--fx-dim); }
+.ib-needs { color: var(--fx-ink); font-weight: 700; }
+.ib-ready { color: var(--positive); font-weight: 700; }
+.ib-dcard { position: relative; padding: 22px 20px; border-radius: 18px; border: 1px solid var(--fx-line); background: var(--fx-paper); box-shadow: 0 14px 36px rgba(0,0,0,.18); display: flex; flex-direction: column; gap: 10px; touch-action: pan-y; cursor: grab; -webkit-user-select: none; user-select: none; --add: 0; --rej: 0; overflow: hidden; }
+.ib-dcard:active { cursor: grabbing; }
+.ib-dcard.blocked { border-style: dashed; }
+.ib-dc-src { font-size: 12px; text-align: center; }
+.ib-dc-amt { font-size: 34px; font-weight: 800; letter-spacing: -.02em; text-align: center; }
+.ib-dc-amt .tx-orig { display: block; font-size: 13px; font-weight: 500; color: var(--fx-dim); }
+.ib-dc-name { display: flex; align-items: center; gap: 12px; justify-content: center; text-align: left; }
+.ib-dc-name > span { display: flex; flex-direction: column; min-width: 0; }
+.ib-dc-name b { font-size: 16px; }
+.ib-dc-name .dim { font-size: 12.5px; }
+.ib-dcard .ib-fix { width: 100%; }
+.ib-stamp { position: absolute; top: 16px; padding: 4px 10px; border: 2px solid currentColor; border-radius: 8px; font-weight: 800; font-size: 13px; letter-spacing: .1em; text-transform: uppercase; pointer-events: none; }
+.ib-stamp.add { left: 16px; color: var(--positive); opacity: var(--add); transform: rotate(-10deg); }
+.ib-stamp.rej { right: 16px; color: var(--negative); opacity: var(--rej); transform: rotate(10deg); }
+.ib-deck-btns { display: grid; grid-template-columns: auto 1fr 1fr 1fr auto; gap: 8px; }
+.ib-deck-btns .btn { justify-content: center; }
+.ib-nav { width: 40px; padding: 0; }
+.ib-deck-hint { font-size: 12px; text-align: center; }
+@media (max-width: 480px) { .ib-deck-btns { grid-template-columns: 1fr 1fr 1fr; } .ib-nav { display: none; } }
+.ib-dc-src .ib-wallet { display: inline; }
