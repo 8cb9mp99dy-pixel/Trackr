@@ -13,7 +13,13 @@
  * Prices are kept on this device; the list and its levels sync with your data. Trackr only looks
  * while it's open: on start, every 15 minutes, and when you open the Watchlist.
  *
- * watchAlertStep() and watchSince() are pure (Node-tested).
+ * Charts (5 Dec 2026, "montre-moi les graphiques des trucs que je suis"): under the list, one
+ * chart per coin you follow over the period picked (1D / 1W / 1M / 1Y), from CoinGecko's public
+ * price history (/coins/{id}/market_chart, kept on this device: localStorage trackr-watch-hist,
+ * 10 minutes for a day, an hour otherwise). Point at it to read a price. Stocks and ETFs have no
+ * free price history here: their row shows the change instead.
+ *
+ * watchAlertStep(), watchSince() and watchSeries() are pure (Node-tested).
  */
 /* Which level the price just crossed, once: a level fires when the price reaches it and fires
    again only after the price went back 1 % past it (so a price hovering on the line doesn't
@@ -40,8 +46,22 @@ function watchSince(addedPrice, price) {
   return addedPrice > 0 && price > 0 ? (price / addedPrice - 1) * 100 : null;
 }
 
+/* A price history ([[ms, price], …]) cut to at most n points, evenly (first and last kept), with
+   the change over it in %. */
+function watchSeries(prices, n) {
+  const pts = (Array.isArray(prices) ? prices : []).filter(p => Array.isArray(p) && isFinite(+p[0]) && +p[1] > 0).map(p => [+p[0], +p[1]]);
+  const max = Math.max(2, n || 160);
+  let out = pts;
+  if (pts.length > max) {
+    out = [];
+    for (let i = 0; i < max; i++) out.push(pts[Math.round(i * (pts.length - 1) / (max - 1))]);
+  }
+  const change = out.length > 1 ? (out[out.length - 1][1] / out[0][1] - 1) * 100 : null;
+  return { pts: out, change };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { watchAlertStep, watchSince };
+  module.exports = { watchAlertStep, watchSince, watchSeries };
 } else {
   const WATCH_QUOTES = 'trackr-watch-quotes', WATCH_EVERY = 15 * 60 * 1000;
   const ISIN_RE = /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/;
@@ -181,6 +201,64 @@ if (typeof module !== 'undefined' && module.exports) {
       </div>
     </div>`;
   }
+  /* ---- Charts of what you follow (coins) ---- */
+  const WATCH_HIST = 'trackr-watch-hist', HIST_DAYS = { '1D': 1, '1W': 7, '1M': 30, '1Y': 365 };
+  let histCache = null, histQueue = Promise.resolve();
+  const histBusy = {};
+  function hist() {
+    if (histCache) return histCache;
+    try { histCache = JSON.parse(localStorage.getItem(WATCH_HIST)); } catch (e) {}
+    if (!histCache || typeof histCache !== 'object') histCache = {};
+    return histCache;
+  }
+  const histFresh = (h, per) => h && Date.now() - (h.at || 0) < (per === '1D' ? 10 : 60) * 60000;
+  /* One coin's history for a period, one request at a time (CoinGecko limits bursts). */
+  window.watchHistory = function (cgId, per) {
+    const key = cgId + ':' + per;
+    if (histBusy[key] || histFresh(hist()[key], per)) return histQueue;
+    histBusy[key] = true;
+    histQueue = histQueue.then(async () => {
+      try {
+        const r = await fetchWithTimeout(`https://api.coingecko.com/api/v3/coins/${encodeURIComponent(cgId)}/market_chart?vs_currency=eur&days=${HIST_DAYS[per] || 1}`, {}, 12000);
+        const j = await r.json();
+        const ser = watchSeries(j && j.prices, 160);
+        if (ser.pts.length > 1) {
+          const H = hist(); H[key] = { at: Date.now(), pts: ser.pts };
+          // Keep the cache small: the 40 newest entries.
+          Object.keys(H).sort((a, b) => H[b].at - H[a].at).slice(40).forEach(k => delete H[k]);
+          try { localStorage.setItem(WATCH_HIST, JSON.stringify(H)); } catch (e) {}
+        }
+      } catch (e) { /* offline or rate-limited: keep what we had */ }
+      histBusy[key] = false;
+      if (ui.page === 'watchlist' || ui.page === 'investments') renderWhenIdle();
+    });
+    return histQueue;
+  };
+  function watchChartCard(it, per) {
+    const q = watchQuote(it.id), h = hist()[it.cgId + ':' + per];
+    if (!histFresh(h, per)) setTimeout(() => watchHistory(it.cgId, per), 0);
+    const ser = h ? watchSeries(h.pts, 160) : { pts: [], change: null };
+    const day = per === '1D';
+    const points = ser.pts.map(([t, v]) => ({ x: t, value: v, label: new Date(t).toLocaleString('en-GB', day ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short', year: per === '1Y' ? '2-digit' : undefined }) }));
+    const up = ser.change == null || ser.change >= 0;
+    return `<div class="card wl-chart" role="group" aria-label="${escHtml(it.name || it.ticker || 'Coin')} over ${per}">
+      <div class="wl-chart-head">
+        ${assetLogoHtml(it.logo || (q && q.logo) || '', 'Crypto', 28)}
+        <div class="wl-chart-name"><b>${escHtml(it.name || it.ticker || 'Coin')}</b><span class="dim">${escHtml(it.ticker || '')}</span></div>
+        <div class="wl-chart-num"><b>${priceTxt(q && q.price, (q && q.ccy) || 'EUR')}</b>${pctHtml(ser.change != null ? ser.change : q && q.ch ? q.ch[per] : null)}</div>
+      </div>
+      <div class="wl-chart-plot" style="color:${up ? 'var(--positive)' : 'var(--negative)'}">
+        ${points.length > 1 ? lineChartHtml(points, { h: 150 }) : `<div class="wl-chart-wait dim">${navigator.onLine === false ? 'Offline: the chart comes back when you are online.' : 'Loading the chart…'}</div>`}
+      </div>
+    </div>`;
+  }
+  window.watchChartsHtml = function () {
+    const per = ui.watchPeriod || '1D';
+    const coins = watchList().filter(it => it.kind === 'crypto' && it.cgId);
+    if (!coins.length) return '';
+    return `<div class="wl-charts-head row-flex"><div class="eyebrow" style="margin:0;">Charts · ${per}</div><span class="dim" style="font-size:12px;">Point at a chart to read a price</span></div>
+      <div class="wl-charts">${coins.map(it => watchChartCard(it, per)).join('')}</div>`;
+  };
   window.renderWatchlist = function () {
     const list = watchList();
     if (list.length && !watchBusy) setTimeout(() => watchRefresh(), 0);
@@ -202,6 +280,7 @@ if (typeof module !== 'undefined' && module.exports) {
             <div class="dim">${hits.length ? `<span class="negative">${hits.length} at your level</span> · ` : ''}${latest ? `Prices ${escHtml(timeAgo(new Date(latest).toISOString()))}` : ui.watchStatus === 'error' ? 'Prices unavailable right now' : 'Getting prices…'}</div>
           </div>
           <div class="card wl-list">${list.map(watchRowHtml).join('')}</div>
+          ${watchChartsHtml()}
           <div class="dim" style="margin-top:10px;">Public market prices (TradingView, CoinGecko), in the listing's currency. Trackr checks while it's open: on start, every 15 minutes and here. ${typeof notifyOn !== 'function' || notifyOn('priceAlerts') ? '' : 'Price alerts are off in Settings → Notifications.'}</div>`}
       ${typeof marketMovesHtml === 'function' ? `<div class="wl-extra">${marketMovesHtml()}</div>` : ''}
       ${typeof newsCardHtml === 'function' ? `<div class="wl-news">${newsCardHtml('crypto', { title: 'Crypto news', max: 10, layout: 'strip' })}${newsCardHtml('markets', { title: 'Markets news', max: 8, layout: 'strip' })}</div>` : ''}

@@ -911,9 +911,27 @@ function syncDiverged(row) {
   syncState.conflict = { serverData: row.data, serverUpdatedAt: row.updated_at, reason: cfg.lastSeenUpdatedAt ? 'rejected' : 'unverified' };
   render();
 }
+/* The light check (5 Dec 2026): with nothing to send, ask the cloud only *when* it last changed
+   (get_trackr_updated_at, a few bytes) instead of downloading the whole document every 8 s. Same
+   as before → nothing to do. Returns true when the full fetch can be skipped. A cloud without
+   that function yet (its SQL not run), or any odd answer, falls back to the full fetch for the
+   rest of the session; a network error is thrown like any sync error. */
+async function syncCloudUnchanged(cfg) {
+  if (syncState.noLightCheck || cfg.pending !== false || !cfg.lastSeenUpdatedAt || syncState.legacy) return false;
+  let at;
+  try { at = await supabaseRpc('get_trackr_updated_at', { secret: cfg.secret }); } catch (e) {
+    if (e && (e.status === 404 || e.status === 400)) { syncState.noLightCheck = true; return false; }
+    recordSyncFailure(e);
+    throw e;
+  }
+  if (typeof at !== 'string') { syncState.noLightCheck = true; return false; }
+  recordSyncSuccess();
+  return at === cfg.lastSeenUpdatedAt || new Date(at).getTime() === new Date(cfg.lastSeenUpdatedAt).getTime();
+}
 async function syncOnce() {
   let cfg = loadSupabaseSyncConfig();
   if (!cfg || syncState.conflict) return;
+  if (await syncCloudUnchanged(cfg)) return;
   const row = await supabaseFetchRow();
   cfg = loadSupabaseSyncConfig();
   if (!cfg || syncState.conflict) return; // disconnected / resolved elsewhere while fetching
@@ -984,7 +1002,15 @@ let syncWakeListenersAdded = false;
    would show old numbers until the next tick — or push over them) or the connection returns. */
 function startSyncPolling() {
   if (!syncPollTimer) {
-    syncPollTimer = setInterval(() => { if (!document.hidden) syncNow(); }, 8000);
+    // Offline: no tries (the "online" event wakes it). After failures in a row, wait longer
+    // between tries (16 s, 32 s… up to 2 minutes) instead of hammering a cloud that's down.
+    syncPollTimer = setInterval(() => {
+      if (document.hidden || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+      const fails = syncState.consecutiveFailures || 0;
+      if (fails && syncState.lastTryAt && Date.now() - syncState.lastTryAt < Math.min(120000, 8000 * 2 ** Math.min(fails, 4))) return;
+      syncState.lastTryAt = Date.now();
+      syncNow();
+    }, 8000);
   }
   if (syncWakeListenersAdded) return;
   syncWakeListenersAdded = true;
@@ -2592,7 +2618,7 @@ function renderApp(app) {
   app.innerHTML = `
     <div class="shell">
       <div class="sidebar">
-        <div class="sidebar-logo">Trackr</div>
+        <button class="sidebar-logo" onclick="goPage('dashboard')" aria-label="Trackr, home"><img class="brand-mark" src="assets/icons/icon-48.png" alt="" width="26" height="26"><span>Trackr</span></button>
         ${typeof newNavOn === 'function' && newNavOn() ? navTreeHtml() : ''}
         <ul class="nav-list ${typeof newNavOn === 'function' && newNavOn() ? 'nav-bar' : ''}">
           ${navItems.map(item => `
@@ -2733,7 +2759,7 @@ function renderDashboard() {
   <div class="page surface-light">
     <div class="page-head">
       <div>
-        <h1 class="page-title">Overview</h1>
+        <h1 class="page-title"><img class="brand-mark ov-brand" src="assets/icons/icon-48.png" alt="" width="30" height="30">Overview</h1>
         <div class="page-subtitle">${monthLabel(now)}</div>
       </div>
     </div>
@@ -3317,8 +3343,8 @@ function renderBudget() {
     <div class="page-head">
       <div><h1 class="page-title">Budget</h1><div class="page-subtitle">${data.budgetTransactions.length} transaction${data.budgetTransactions.length !== 1 ? 's' : ''} logged${typeof inboxCount === 'function' && inboxCount() ? ` · <button class="link-btn bt-inbox" onclick="openInbox()">${inboxCount()} in the inbox to review</button>` : ''}</div></div>
     </div>
-    ${typeof cardsHtml === 'function' ? cardsHtml() : ''}
-    ${typeof completedGoalsHtml === 'function' ? completedGoalsHtml() : ''}
+    ${typeof budgetCleanOn === 'function' && budgetCleanOn() ? '' : `${typeof cardsHtml === 'function' ? cardsHtml() : ''}
+    ${typeof completedGoalsHtml === 'function' ? completedGoalsHtml() : ''}`}
     <div class="tab-row budget-tabs">
       ${budgetGroups().map(g => `<button class="tab-btn ${group.id === g.id ? 'active' : ''}" onclick="setBudgetGroup('${g.id}')">${g.label}</button>`).join('')}
     </div>
@@ -3430,7 +3456,9 @@ function budgetTransactionsTab() {
       <div class="card" style="margin-bottom:20px;"><div class="empty-state"><div class="title">Only pocket moves this month</div><div class="sub">${pocketMoveCount} move${pocketMoveCount === 1 ? ' is' : 's are'} hidden. <button class="link-btn" onclick="togglePocketMoves()">Show them</button></div></div></div>` : `
       <div class="card" style="margin-bottom:20px;"><div class="empty-state"><div class="emoji">📭</div><div class="title">No transactions yet for this month</div><div class="sub">Start tracking your finances by adding your first transaction.</div></div></div>`}`,
   };
-  return `${inOrder(parts, 'sections')}
+  // The clean page (budget-live.js, the default since 5 Dec 2026); Layout → Classic keeps every part in your order.
+  const body = typeof budgetCleanOn === 'function' && budgetCleanOn() ? budgetCleanHtml(m, parts) : inOrder(parts, 'sections');
+  return `${body}
     ${picking ? bulkBarHtml(shown) : ''}`;
 }
 /* The month's charts sit in one fold under the summary; it remembers whether you left it open. */
@@ -7458,8 +7486,20 @@ begin
 end;
 $$;
 
+-- When the stored row last changed, nothing else: the app asks this every few seconds instead of
+-- downloading the whole document (added 5 Dec 2026; the app works without it, just heavier).
+create or replace function get_trackr_updated_at(secret text)
+returns timestamptz
+language sql
+security definer
+set search_path = public, extensions
+as $$
+  select updated_at from trackr_data where id = encode(digest(secret, 'sha256'), 'hex');
+$$;
+
 grant execute on function get_trackr_data(text) to anon;
 grant execute on function set_trackr_data(text, jsonb, timestamptz) to anon;
+grant execute on function get_trackr_updated_at(text) to anon;
 
 -- Live prices by ISIN (Lang & Schwarz Exchange, in EUR). Browsers can't ask the exchange
 -- directly, so the database asks it for the app. Only answers a caller that knows a valid

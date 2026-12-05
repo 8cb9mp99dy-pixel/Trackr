@@ -138,7 +138,12 @@ function fxViewTransition(update) {
   const ev = window.event;
   const userAction = ev && ev.isTrusted && /^(click|pointerup)$/.test(ev.type);
   if (!userAction || fxReduced() || typeof document.startViewTransition !== 'function') { update(); return; }
-  try { document.startViewTransition(update); } catch (e) { update(); }
+  // A transition the browser drops (the window resized, the page hidden) rejects its promises:
+  // nothing to do then, the page is already up to date, so they're caught quietly.
+  try {
+    const vt = document.startViewTransition(update);
+    if (vt) [vt.ready, vt.finished, vt.updateCallbackDone].forEach(p => p && p.catch && p.catch(() => {}));
+  } catch (e) { update(); }
 }
 
 /* ---- Light / dark: a circle of the new background grows from the button, then fades ---- */

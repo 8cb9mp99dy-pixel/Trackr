@@ -87,3 +87,30 @@ test('a copy with far fewer transactions than the cloud is never sent without as
   await expect(page.locator('.sync-banner')).toContainText('3 transactions, 0 only here');
   expect(errors).toEqual([]);
 });
+
+test('with nothing to send, sync asks only when the cloud changed; no light check → full fetch', async ({ page }) => {
+  const errors = await openApp(page);
+  const URL = 'https://demo-test.supabase.co';
+  const calls = [];
+  let light = 'v1';
+  const cloud = await page.evaluate(() => JSON.parse(JSON.stringify(data)));
+  await page.route(URL + '/rest/v1/rpc/*', route => {
+    const fn = route.request().url().split('/rpc/')[1];
+    calls.push(fn);
+    if (fn === 'get_trackr_updated_at') return light === 404 ? route.fulfill({ status: 404, contentType: 'application/json', body: '{"message":"not found"}' }) : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(light) });
+    const body = fn === 'get_trackr_data' ? { data: cloud, updated_at: 'v1' } : { ok: true, updated_at: 'v2' };
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  await page.evaluate(u => { saveSupabaseSyncConfig({ url: u, anonKey: 'test', secret: 'test', lastSeenUpdatedAt: 'v1', pending: false }); return syncNow(); }, URL);
+  expect(calls).toEqual(['get_trackr_updated_at']);           // unchanged: no download
+  calls.length = 0; light = 'v9';
+  await page.evaluate(() => syncNow());
+  expect(calls).toEqual(['get_trackr_updated_at', 'get_trackr_data']); // moved: the full copy
+  calls.length = 0; light = 404;
+  await page.evaluate(() => { syncState.noLightCheck = false; return syncNow(); });
+  expect(calls).toEqual(['get_trackr_updated_at', 'get_trackr_data']); // not set up: full fetch
+  calls.length = 0;
+  await page.evaluate(() => syncNow());
+  expect(calls).toEqual(['get_trackr_data']);                  // and it stops asking
+  expect(errors).toEqual([]);
+});

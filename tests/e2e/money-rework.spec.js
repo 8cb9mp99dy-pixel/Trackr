@@ -35,11 +35,14 @@ test('typing and clicking further down the page never jumps back to the top', as
   await pct.fill('10');
   await pct.press('Tab');
   expect(Math.abs(await page.evaluate(() => scrollY) - y0)).toBeLessThan(80);
-  const even = page.getByRole('button', { name: 'Even split' });
+  const even = page.getByRole('button', { name: 'Undo', exact: true });
+  await page.waitForTimeout(600); // the plan is written 350 ms after a change, then redrawn
   await even.scrollIntoViewIfNeeded();
   const y1 = await page.evaluate(() => scrollY);
   await even.click();
-  expect(await page.evaluate(() => scrollY)).toBe(y1);
+  // Undo can make the page a little shorter (a check line goes); it must not jump to the top.
+  expect(Math.abs(await page.evaluate(() => scrollY) - y1)).toBeLessThan(150);
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(300);
   // Another page starts at its top.
   await page.evaluate(() => goPage('budget'));
   expect(await page.evaluate(() => scrollY)).toBe(0);

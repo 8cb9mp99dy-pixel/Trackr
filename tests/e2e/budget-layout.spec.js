@@ -3,7 +3,7 @@ const { test, expect } = require('@playwright/test');
 const { openApp } = require('./helpers');
 
 test('budget sections, sub-tabs and the charts fold', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await page.evaluate(() => goPage('budget'));
   await expect(page.locator('.budget-tabs .tab-btn')).toHaveText(['Transactions', 'Totals', 'Planning', 'Setup']);
   // One summary line and one row of buttons; the charts are folded away.

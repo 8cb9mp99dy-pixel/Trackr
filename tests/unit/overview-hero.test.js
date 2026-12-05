@@ -18,3 +18,10 @@ test('change from the first day in the period to the last', () => {
   assert.deepStrictEqual(rangeChange(pts, '2026-07-15'), { from: '2026-08-01', abs: 30, pct: 25 });
   assert.strictEqual(rangeChange(pts, '2026-09-01'), null);
 });
+
+test('with dates, points sit at their place in time (a missing day leaves a gap, not a squeeze)', () => {
+  const p = sparkPaths([1, 2, 3], 100, 50, 0, [0, 1, 4]);
+  assert.deepStrictEqual(p.pts.map(q => q[0]), [0, 25, 100]);
+  // Without dates: evenly spaced, as before.
+  assert.deepStrictEqual(sparkPaths([1, 2, 3], 100, 50, 0).pts.map(q => q[0]), [0, 50, 100]);
+});

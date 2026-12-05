@@ -4,7 +4,7 @@ const { test, expect } = require('@playwright/test');
 const { openApp, goPage } = require('./helpers');
 
 test('flow, envelopes and calendar; a tap filters or opens the day; hidden with the eye', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await goPage(page, 'budget');
   const g = page.locator('.bg3');
   await expect(g.locator('.bg-panel')).toHaveCount(3);

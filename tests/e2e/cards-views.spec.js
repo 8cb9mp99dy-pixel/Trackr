@@ -17,7 +17,7 @@ const png = page => page.evaluate(() => new Promise(res => {
 })).then(bytes => ({ name: 'visa.png', mimeType: 'image/png', buffer: Buffer.from(bytes) }));
 
 test('stack by default: a tap brings the card up with its moves; grid and swipe a button away', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await cards(page);
   await expect(page.locator('.cw-sk')).toHaveCount(2);
   await expect(page.locator('.cw-detail')).toBeHidden();
@@ -38,7 +38,7 @@ test('stack by default: a tap brings the card up with its moves; grid and swipe 
 });
 
 test('a network logo imported as a PNG shows on every card of that network, small, and can be removed', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await cards(page);
   await page.evaluate(() => openCardForm('c1'));
   await page.locator('.cf-netlogo input[type=file]').setInputFiles(await png(page));

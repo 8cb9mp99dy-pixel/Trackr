@@ -19,7 +19,7 @@
  * clearly marked), and the loan itself is in Liabilities but not taken off your net worth.
  */
 
-const WEALTH_PERIODS = [['1M', '1M'], ['3M', '3M'], ['1Y', '1Y'], ['All', 'All']];
+const WEALTH_PERIODS = [['1W', '1W'], ['1M', '1M'], ['3M', '3M'], ['1Y', '1Y'], ['All', 'All']];
 const isSavingsName = n => /savings|épargne|epargne|spaar|livret|deposit|emergency|buffer/i.test(n || '');
 
 function wealthAssetRows() {
@@ -166,8 +166,8 @@ function renderWealth() {
         <div class="seg-row">${WEALTH_PERIODS.map(([k, l]) => `<button class="seg ${period === k ? 'on' : ''}" onclick="setWealthPeriod('${k}')">${l}</button>`).join('')}</div>
         ${trendChartOrPlaceholder(pts, 150, {}, 'Your net worth is saved once a day — the chart appears from the second day.')}
         <div class="wealth-split">
-          <div><span class="eyebrow">Assets</span><b>${fmtMoney(assetsTotal)}</b></div>
-          <div><span class="eyebrow">Debts</span><b class="${debtTotal ? 'negative' : ''}">${debtTotal ? '−' : ''}${fmtMoney(debtTotal)}</b></div>
+          <button class="ws-btn" onclick="setWealthTab('assets')"><span class="eyebrow">Assets</span><b>${fmtMoney(assetsTotal)}</b></button>
+          <button class="ws-btn" onclick="setWealthTab('liabilities')"><span class="eyebrow">Debts</span><b class="${debtTotal ? 'negative' : ''}">${debtTotal ? '−' : ''}${fmtMoney(debtTotal)}</b></button>
         </div>
       </div>
       ${wealthAllocationCardHtml(tab === 'liabilities' ? liabilities : assets, tab)}

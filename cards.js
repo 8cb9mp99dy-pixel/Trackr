@@ -18,6 +18,8 @@
  * Three ways to show them (4 Dec 2026, the user's choice: A with C a button away), a button at the
  * top (`data.settings.cardsView`): Stack (the default: like a wallet, tap a card and it rises, its
  * details below), Grid (every card small, at a glance), Swipe (the carousel).
+ * The front shows only the network's logo at the bottom right (5 Dec 2026: no type or last 4
+ * digits above it; they're in the card's details).
  * Network logos: a PNG you import once per network (`data.settings.cardNetworkLogos[network]`, a
  * small data: URL, at most 240 × 96) shows at the bottom of every card of that network.
  * cardLast4(), cardInk(), cardTilt(), cardCropRect(), cardPalette(), cardGradient() and
@@ -156,7 +158,7 @@ if (typeof module !== 'undefined' && module.exports) {
       <span class="cw-chip"></span>
       <div class="cw-row cw-end">
         <div class="cw-money"><span>${escHtml(place ? place.name : 'Not linked')}</span></div>
-        <div class="cw-id">${c.type ? `<span class="cw-type">${escHtml(c.type)}</span>` : ''}${c.last4 ? `<span>•••• ${escHtml(c.last4)}</span>` : ''}${mark(c.network)}</div>
+        <div class="cw-id">${mark(c.network)}</div>
       </div>
     </div>`;
   }
@@ -180,7 +182,7 @@ if (typeof module !== 'undefined' && module.exports) {
       : (place.account.pockets || []).filter(p => !p.finishedAt).map(p => ({ name: p.name, amount: +p.amountSaved || 0 }));
     const row = m => `<${m.id ? `button type="button" onclick="openTxForm('${escHtml(m.id)}')"` : 'div'} class="cw-d-row"><span>${escHtml(shortDay(m.date))} · ${escHtml(m.text)}</span><b class="num">${fmtEurFirst(m, m.amount >= 0 ? '+' : '−')}</b></${m.id ? 'button' : 'div'}>`;
     return `<div class="cw-d-head">
-        <div><div class="eyebrow">${escHtml([c.type, place ? `${place.name} · ${place.sub}` : 'Not linked'].filter(Boolean).join(' · '))}</div></div>
+        <div><div class="eyebrow">${escHtml([c.type, c.last4 ? `•••• ${c.last4}` : '', place ? `${place.name} · ${place.sub}` : 'Not linked'].filter(Boolean).join(' · '))}</div></div>
         <div class="cw-d-actions"><button class="btn small" onclick="openCardForm('${escHtml(c.id)}')">${ic('edit', 14)} Edit</button><button class="btn small ghost" aria-label="Close the details" onclick="cardClose()">✕</button></div>
       </div>
       ${place ? `<div class="cw-d-cols">

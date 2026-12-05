@@ -69,7 +69,7 @@ test('scan a receipt: Claude reads it, the expense form opens filled in', async 
   expect(await page.evaluate(() => JSON.stringify(data).includes('test-key-not-real'))).toBe(false);
   // A tiny real PNG (4×4 grey).
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAAAAACMmsGiAAAAEklEQVR4nGNgYGD4z8DAwMDAAAAMBAEAg8QnUgAAAABJRU5ErkJggg==', 'base64');
-  await page.locator('.sn-pick input').setInputFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: png });
+  await page.locator('.sn-drop input[type=file]').setInputFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: png });
   await expect.poll(() => page.evaluate(() => ui.modal && ui.modal.type), { timeout: 15000 }).toBe('tx');
   const p = await page.evaluate(() => ui.modal.payload);
   expect([p.amount, p.comment, p.date, p.categoryId, p.description]).toEqual(['12.4', 'Demo Bakery', '2026-10-17', cat, 'Bread 3.20']);

@@ -459,3 +459,34 @@ html[data-mode="dark"] .big-number .cents { color: inherit; -webkit-text-fill-co
   .fx-ok circle, .fx-ok path { animation: none; stroke-dashoffset: 0; }
   ::view-transition-old(root) { animation: none; }
 }
+
+/* The Trackr logo (5 Dec 2026: "présent quelque part dans l'application"): the app icon as it is,
+   beside the wordmark in the side bar; alone on a narrow side bar; top left on a phone. */
+.sidebar-logo { display: flex; align-items: center; gap: 10px; border: 0; background: none; cursor: pointer; text-align: left; width: 100%; }
+.brand-mark { width: 26px; height: 26px; border-radius: 7px; flex: none; display: block; }
+html[data-mode="dark"] .brand-mark, html:not([data-mode]) .brand-mark { box-shadow: 0 0 0 1px var(--fx-line); }
+@media (max-width: 900px) {
+  .sidebar-logo { justify-content: center; font-size: 20px; }
+  .sidebar-logo::before { content: none; }
+  .sidebar-logo span { display: none; }
+  .brand-mark { width: 32px; height: 32px; }
+}
+/* Phone: the side bar is the bottom bar (no logo there); the logo sits beside the Overview title. */
+.ov-brand { display: none; }
+@media (max-width: 640px) { .sidebar-logo { display: none; } .ov-brand { display: inline-block; vertical-align: -3px; margin-right: 10px; width: 30px; height: 30px; border-radius: 8px; } }
+
+/* Everything you can tap shows it (5 Dec 2026: "que tout soit interactif, que tout puisse être cliquable"):
+   a pointer on anything with an action, a hover tint on rows, and a small press on tap.
+   Only transform / opacity / background move; nothing moves with reduced motion. */
+[onclick], [role="button"], summary { cursor: pointer; }
+.tx-row, .bg-envrow, .nw-li, .wl-row, .ov-leg, .b2-leg button, .ws-btn, .nwb-row, .gp-card, .pc-card { transition: background-color var(--dur-fast) var(--ease-snap), transform var(--dur-fast) var(--ease-snap); border-radius: 10px; }
+@media (hover: hover) {
+  .tx-row:hover, .wl-row:hover, .nwb-row:hover { background-color: var(--fx-line); }
+  .nw-li:hover b, .nw-sp:hover b, .nw-top:hover b { text-decoration: underline; text-underline-offset: 3px; }
+}
+.tx-row:active, .bg-envrow:active, .b2-nums button:active, .b2-tool:active, .ov-leg:active, .ws-btn:active, .nw-li:active, .nw-sp:active, .wl-chart:active, .bg-day:active, .bg-split button:active, .chip:active, .link-btn:active { transform: scale(.98); }
+.ws-btn { border: 0; background: none; color: inherit; font: inherit; text-align: left; padding: 6px 8px; margin: -6px -8px; display: flex; flex-direction: column; gap: 2px; }
+.ws-btn:hover { background: var(--fx-line); }
+@media (prefers-reduced-motion: reduce) {
+  .tx-row:active, .bg-envrow:active, .b2-nums button:active, .b2-tool:active, .ov-leg:active, .ws-btn:active, .nw-li:active, .nw-sp:active, .wl-chart:active, .bg-day:active, .bg-split button:active, .chip:active, .link-btn:active { transform: none; }
+}

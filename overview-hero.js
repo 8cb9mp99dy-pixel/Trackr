@@ -2,7 +2,7 @@
  * Its own file, loaded after overview.js (shares the app's globals).
  *
  * The top of the Overview:
- *   - Net worth: the amount, how it moved over 1 month / 3 months / 1 year / everything (from the
+ *   - Net worth: the amount, how it moved over 1 week / 1 month / 3 months / 1 year / everything (from the
  *     daily history), and a chart of it that draws itself in; point at the chart to read a day.
  *   - What it's made of: one bar split into main balances, pockets and investments (with their
  *     gain), growing in.
@@ -13,13 +13,16 @@
  *
  * sparkPaths() and rangeChange() are pure (Node-tested).
  */
-/* values → SVG paths (line and the area under it) in a w × h box, with `pad` inside. */
-function sparkPaths(values, w, h, pad) {
-  const v = (values || []).filter(x => typeof x === 'number' && isFinite(x));
-  if (v.length < 2) return null;
+/* values → SVG paths (line and the area under it) in a w × h box, with `pad` inside. With `xs`
+   (one number per value, e.g. the day in ms), points sit at their real place in time, so days
+   Trackr wasn't opened don't squeeze the line; without, they're evenly spaced. */
+function sparkPaths(values, w, h, pad, xs) {
+  const ok = (values || []).map((y, i) => [y, xs ? xs[i] : i]).filter(([y, x]) => typeof y === 'number' && isFinite(y) && isFinite(x));
+  if (ok.length < 2) return null;
   pad = pad || 0;
+  const v = ok.map(p => p[0]), x0 = ok[0][1], xSpan = ok[ok.length - 1][1] - x0 || 1;
   const lo = Math.min(...v), hi = Math.max(...v), span = hi - lo || Math.abs(hi) || 1;
-  const pts = v.map((y, i) => [pad + i / (v.length - 1) * (w - 2 * pad), pad + (1 - (y - lo) / span) * (h - 2 * pad)]);
+  const pts = ok.map(([y, x]) => [pad + (x - x0) / xSpan * (w - 2 * pad), pad + (1 - (y - lo) / span) * (h - 2 * pad)]);
   const line = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('');
   return { line, area: `${line}L${pts[pts.length - 1][0].toFixed(1)} ${h}L${pts[0][0].toFixed(1)} ${h}Z`, pts, lo, hi };
 }
@@ -34,7 +37,8 @@ function rangeChange(points, from) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { sparkPaths, rangeChange };
 } else {
-  const RANGES = [['1M', 30], ['3M', 91], ['1Y', 365], ['All', null]];
+  const RANGES = [['1W', 7], ['1M', 30], ['3M', 91], ['1Y', 365], ['All', null]];
+  const dayMs = d => ymdToDate(d).getTime();
   const W = 640, H = 150;
   const signed = v => `${v >= 0 ? '+' : '−'}${fmtMoney(Math.abs(v))}`;
   function nwPoints() {
@@ -53,7 +57,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const all = nwPoints(), from = rangeFrom(range);
     const pts = all.filter(p => p.date >= from);
     const ch = rangeChange(all, from);
-    const sp = sparkPaths(pts.map(p => p.v), W, H, 6);
+    const sp = sparkPaths(pts.map(p => p.v), W, H, 6, pts.map(p => dayMs(p.date)));
     const up = !ch || ch.abs >= 0;
     const nw = netWorthTotal();
     // What it's made of.
@@ -91,9 +95,11 @@ if (typeof module !== 'undefined' && module.exports) {
     const dot = box.querySelector('.ov-dot'), tip = box.querySelector('.ov-tip'), cross = box.querySelector('.ov-x');
     if (!e) { dot.hidden = tip.hidden = true; if (cross) cross.hidden = true; return; }
     const pts = nwPoints().filter(p => p.date >= rangeFrom(ui.ovRange || '3M'));
-    const sp = sparkPaths(pts.map(p => p.v), W, H, 6); if (!sp) return;
+    const sp = sparkPaths(pts.map(p => p.v), W, H, 6, pts.map(p => dayMs(p.date))); if (!sp) return;
     const r = box.getBoundingClientRect();
-    const i = Math.max(0, Math.min(pts.length - 1, Math.round((e.clientX - r.left) / r.width * (pts.length - 1))));
+    // The saved day nearest to the pointer (points are placed by date).
+    const px = (e.clientX - r.left) / r.width * W;
+    let i = 0; sp.pts.forEach((q, k) => { if (Math.abs(q[0] - px) < Math.abs(sp.pts[i][0] - px)) i = k; });
     const [x, y] = sp.pts[i];
     dot.hidden = tip.hidden = false;
     if (cross) { cross.hidden = false; cross.style.transform = `translate3d(${(x / W * r.width).toFixed(1)}px,0,0)`; }

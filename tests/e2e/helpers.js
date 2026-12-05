@@ -27,6 +27,8 @@ async function openApp(page, opts = {}) {
   if (opts.colorScheme) await page.emulateMedia({ colorScheme: opts.colorScheme });
   await page.goto('/');
   await page.waitForFunction(() => typeof data !== 'undefined' && data && document.querySelector('.main .page'));
+  // The Budget page as it was before the clean layout (5 Dec 2026): every part, in your order.
+  if (opts.classicBudget) await page.evaluate(() => { data.settings.budgetLayout = Object.assign({}, data.settings.budgetLayout, { style: 'classic' }); render(); });
   return errors;
 }
 async function goPage(page, id) {

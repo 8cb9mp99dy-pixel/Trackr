@@ -4,7 +4,7 @@ const { test, expect } = require('@playwright/test');
 const { openApp } = require('./helpers');
 
 test('a category has one colour, the same on every chart and every month', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   const cols = await page.evaluate(() => {
     const now = categorySpendingSegments(ui.budgetMonth, 'expense');
     const before = categorySpendingSegments(new Date(ui.budgetMonth.getFullYear(), ui.budgetMonth.getMonth() - 1, 1), 'expense');
@@ -17,11 +17,12 @@ test('a category has one colour, the same on every chart and every month', async
 });
 
 test('a type of your own never takes the colour of another type on the same chart', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   const cols = await page.evaluate(() => chartTypeColors(['ETFs', 'Crypto', 'Private Equity', 'US equities', 'Gold', 'Stocks', 'My own', 'Another']));
   expect(new Set(Object.values(cols)).size).toBe(8);
   expect(cols.Crypto).toBe(await page.evaluate(() => chartTypeColors(['Crypto']).Crypto));
   // Charts read the colours in light and dark mode.
+  await page.evaluate(() => setAppearance('light')); // dark is the default since 4 Dec 2026
   const light = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--chart-1').trim());
   await page.evaluate(() => setAppearance('dark'));
   const dark = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--chart-1').trim());

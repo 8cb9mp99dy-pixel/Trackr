@@ -508,7 +508,6 @@ if (typeof window !== 'undefined') {
           <div class="dim" style="font-size:12.5px;margin-top:6px;">${n > 1 ? `${each}% to each of the ${n} places; ` : ''}the other ${100 - d.qsPct}% stays in the account. You can change every part after.</div></div></div>
         <div class="row-flex" style="gap:8px;flex-wrap:wrap;justify-content:flex-start;margin-top:6px;">
           <button class="btn primary" onclick="ipQuickMake()" ${d.cats.length ? '' : 'disabled'}>Make my plan</button>
-          <button class="btn" onclick="ipApplyPreset('p503020')" ${d.cats.length ? '' : 'disabled'}>Start from 50/30/20</button>
         </div>
       </div>`;
   }
@@ -585,20 +584,22 @@ if (typeof window !== 'undefined') {
     { id: 'p503020', name: '50/30/20', pcts: [50, 30, 20], names: ['Needs', 'Wants', 'Savings'] },
     { id: 'even', name: 'Even split' },
   ];
+  /* 5 Dec 2026, the user: no 50/30/20 or Even split buttons, and "try another amount" made easy:
+     one field "If I receive €…", and a chip back to your last payment. Presets you saved before
+     still show (with their ✕); ipApplyPreset keeps working for them. */
   window.ipToolsHtml = function (d, amt) {
     const presets = incomePlan().presets || [];
-    const max = Math.max(10000, Math.ceil(amt / 1000) * 1000);
+    const last = ipLastPayment(d);
     return `<div class="ip-tools">
-        <div class="ip-presets" role="group" aria-label="Presets">
-          ${BUILT_IN.map(b => `<button type="button" class="chip" onclick="ipApplyPreset('${b.id}')">${escHtml(b.name)}</button>`).join('')}
+        <div class="ip-presets" role="group" aria-label="Plan tools">
           ${presets.map(pr => `<span class="chip ip-preset-own"><button type="button" onclick="ipApplyPreset('${escHtml(pr.id)}')">${escHtml(pr.name)}</button><button type="button" class="ip-preset-x" aria-label="Delete preset ${escHtml(pr.name)}" onclick="removeIncomePreset('${escHtml(pr.id)}')">${ic('x', 12)}</button></span>`).join('')}
-          <button type="button" class="chip ip-preset-save" onclick="saveIncomePreset()">${ic('plus', 12)} Save current as preset</button>
           <button type="button" class="chip" onclick="ipStartOver()">Start over</button>
           <button type="button" class="chip ip-undo" onclick="ipUndo()" ${d.hist && d.hist.length ? '' : 'disabled'} aria-label="Undo" title="Undo (${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'}+Z)">${ic('undo', 14)} Undo</button>
         </div>
-        <label class="ip-try"><span>Try another amount <small>(only a preview, no payment changes)</small></span>
-          <span class="ip-try-row"><input type="range" min="0" max="${max}" step="10" value="${amt}" aria-label="Amount to preview" oninput="ipTry(this.value, true)" onchange="ipTry(this.value)">
-          <input type="number" min="0" step="10" class="ip-try-num" value="${amt}" aria-label="Amount to preview in euros" onchange="ipTry(this.value)"></span></label>
+        <label class="ip-try"><span>If I receive</span>
+          <span class="ip-try-row"><span class="ip-try-eur">€</span><input type="number" min="0" step="any" inputmode="decimal" class="ip-try-num" value="${Math.round(amt * 100) / 100}" aria-label="Amount to preview in euros" onchange="ipTry(this.value)" onkeydown="if(event.key==='Enter')this.blur()">
+          ${last && Math.abs(last - amt) > 0.004 ? `<button type="button" class="chip" onclick="ipTry(${last})">My last payment · ${fmtMoney(last)}</button>` : ''}</span>
+          <small class="dim">Only a preview: nothing is paid or changed.</small></label>
       </div>`;
   };
   /* The preview amount: while the slider moves only the numbers change, then the window redraws. */
@@ -648,14 +649,17 @@ if (typeof window !== 'undefined') {
     const steps = (d.vatOn ? [{ id: 'ip_vat_x', label: 'VAT', pct: VAT_RATE, setAside: true, onlyCat: d.vatCat }] : []).concat(d.parts.map(x => ({ id: x.id, label: x.label, pct: x.pct, to: x.to })));
     return incomeSplit(amount, catId, steps, { vatMode: d.vatMode, kor: korOn() });
   };
+  /* Your latest payment (in euros) of the kind the editor splits, or null. */
+  window.ipLastPayment = function (d) {
+    const catId = d.vatOn && d.vatCat && d.cats.includes(d.vatCat) ? d.vatCat : d.cats[0];
+    const last = data.budgetTransactions.filter(t => t.type === 'income' && t.categoryId === catId && +t.amount > 0).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+    return last && (!last.currency || last.currency === 'EUR') ? Math.round(+last.amount * 100) / 100 : null;
+  };
   /* The amount the editor shows its split for: €1,000 of the first kind of income chosen. */
   window.ipPreview = function (d) {
     const catId = d.vatOn && d.vatCat && d.cats.includes(d.vatCat) ? d.vatCat : d.cats[0];
-    if (!(d.amt > 0)) {
-      // Start from your latest payment of this kind (what you'd really split), else €1,000.
-      const last = data.budgetTransactions.filter(t => t.type === 'income' && t.categoryId === catId && +t.amount > 0).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
-      d.amt = last && last.currency === 'EUR' ? Math.round(+last.amount * 100) / 100 : 1000;
-    }
+    // Start from your latest payment of this kind (what you'd really split), else €1,000.
+    if (!(d.amt > 0)) d.amt = ipLastPayment(d) || 1000;
     const amount = d.amt;
     return { catId, amount, ex: ipExample(d, catId, amount) };
   };

@@ -6,7 +6,7 @@ const openBudget = (page, tab) => page.evaluate(t => { goPage('budget'); setBudg
 const sumRows = page => page.evaluate(() => ui.modal.payload.ids.map(id => data.budgetTransactions.find(t => t.id === id)).reduce((s, t) => s + toEUR(t.amount, t.currency), 0));
 
 test('In, Out, Balance and Invested each list what they add up to', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   // Only what you tick counts as invested: tick one expense of this month.
   await page.evaluate(() => { const m = ui.budgetMonth || appToday(); const t = monthTransactions(new Date(m.getFullYear(), m.getMonth(), 1)).find(x => x.type === 'expense'); t.invest = true; save(); });
   await openBudget(page, 'transactions');
@@ -26,7 +26,7 @@ test('In, Out, Balance and Invested each list what they add up to', async ({ pag
 });
 
 test('a row opens its transaction, and Edit all goes to bulk edit', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await openBudget(page, 'transactions');
   await page.locator('.bt-summary .drill', { hasText: 'Out' }).first().click();
   const n = await page.evaluate(() => ui.modal.payload.ids.length);
@@ -41,7 +41,7 @@ test('a row opens its transaction, and Edit all goes to bulk edit', async ({ pag
 });
 
 test('Totals follow the chosen period, down to a sub-category', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await openBudget(page, 'totals');
   await page.evaluate(() => { ui.budgetTotalsPeriod = 'all'; render(); });
   await page.locator('.card.drill', { hasText: 'Spent' }).click();
@@ -58,7 +58,7 @@ test('Totals follow the chosen period, down to a sub-category', async ({ page })
 });
 
 test('recurring tiles and calendar days open their list', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await openBudget(page, 'planning');
   await page.evaluate(() => { setBudgetTab('recurring'); });
   await page.locator('.card.drill', { hasText: 'Fixed expenses' }).click();
@@ -73,7 +73,7 @@ test('recurring tiles and calendar days open their list', async ({ page }) => {
 });
 
 test('accounts and pockets open from the bank total; the loan stays out of Wealth links', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await page.evaluate(() => goPage('accounts'));
   await page.locator('.card-nested.drill', { hasText: 'In pockets' }).click();
   await expect(page.locator('.modal-title')).toHaveText('In pockets');
@@ -91,7 +91,7 @@ test('accounts and pockets open from the bank total; the loan stays out of Wealt
 test('Enter and Space work on rows and tiles; amounts follow the eye', async ({ page }) => {
   const errors = await openApp(page, { privacy: true });
   await openBudget(page, 'transactions');
-  await page.locator('.bt-summary .drill').first().focus();
+  await page.locator('.bt-summary .drill').nth(1).focus(); // the clean header: Kept, In, Out…
   await page.keyboard.press('Enter');
   await expect(page.locator('.modal-title')).toHaveText('In');
   await expect(page.locator('.drill-total')).not.toContainText(/\d/);

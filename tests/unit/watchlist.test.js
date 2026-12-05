@@ -1,7 +1,7 @@
 /* Watchlist: a level alerts once, and again only after the price went back past it. */
 const test = require('node:test');
 const assert = require('node:assert');
-const { watchAlertStep, watchSince } = require('../../watchlist.js');
+const { watchAlertStep, watchSince, watchSeries } = require('../../watchlist.js');
 
 test('below: fires once when the price reaches it', () => {
   let it = { below: 100, fired: {} };
@@ -34,4 +34,16 @@ test('since added', () => {
   assert.strictEqual(Math.round(watchSince(80, 100)), 25);
   assert.strictEqual(watchSince(null, 100), null);
   assert.strictEqual(watchSince(80, null), null);
+});
+
+test('a price history is cut evenly to at most n points, with its change', () => {
+  const prices = Array.from({ length: 1000 }, (_, i) => [i * 1000, 100 + i / 10]);
+  const s = watchSeries(prices, 100);
+  assert.strictEqual(s.pts.length, 100);
+  assert.deepStrictEqual(s.pts[0], [0, 100]);
+  assert.deepStrictEqual(s.pts[99], [999000, 199.9]);
+  assert.ok(Math.abs(s.change - 99.9) < 1e-9);
+  // Bad points are dropped; under two points there's no change.
+  assert.deepStrictEqual(watchSeries([[1, 5], [2, 0], ['x', 3], null], 50), { pts: [[1, 5]], change: null });
+  assert.deepStrictEqual(watchSeries(undefined, 50), { pts: [], change: null });
 });

@@ -12,17 +12,21 @@ const open = async page => {
 };
 const tryAmount = async (page, v) => { const n = page.locator('.ip-try-num'); await n.fill(String(v)); await n.dispatchEvent('change'); };
 
-test('presets: 50/30/20, even split, save your own, apply it, delete it', async ({ page }) => {
+test('presets: no 50/30/20 or Even split buttons any more; one saved before still applies and deletes', async ({ page }) => {
   const errors = await open(page);
-  await page.getByRole('button', { name: '50/30/20' }).click();
+  // The buttons left the page (5 Dec 2026); the maths stays for presets saved before.
+  await expect(page.getByRole('button', { name: '50/30/20' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Even split' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save current as preset' })).toHaveCount(0);
+  await page.evaluate(() => ipApplyPreset('p503020'));
   expect(await pcts(page)).toEqual([50, 30, 20]);
   await page.getByRole('button', { name: '+ Add a part' }).click();
-  await page.getByRole('button', { name: 'Even split' }).click();
+  await page.evaluate(() => ipApplyPreset('even'));
   expect(await pcts(page)).toEqual([25, 25, 25, 25]);
   page.once('dialog', d => d.accept('Quarter each'));
-  await page.getByRole('button', { name: 'Save current as preset' }).click();
+  await page.evaluate(() => saveIncomePreset());
   expect(await page.evaluate(() => data.incomePlan.presets.map(p => [p.name, p.parts.length]))).toEqual([['Quarter each', 4]]);
-  await page.getByRole('button', { name: '50/30/20' }).click();   // 4 parts: becomes Needs / Wants / Savings
+  await page.evaluate(() => ipApplyPreset('p503020'));   // 4 parts: becomes Needs / Wants / Savings
   expect(await page.evaluate(() => ui.ipDraft.parts.map(x => [x.label, x.pct]))).toEqual([['Needs', 50], ['Wants', 30], ['Savings', 20]]);
   await page.getByRole('button', { name: 'Quarter each', exact: true }).click();
   expect(await pcts(page)).toEqual([25, 25, 25, 25]);
@@ -61,11 +65,17 @@ test('acceptance: €1,210 incl. 21 % → VAT €210, €1,000 to split, 25 % = 
   expect(errors).toEqual([]);
 });
 
-test('the slider previews live; Undo (button and Ctrl/Cmd+Z) walks changes back', async ({ page }) => {
+test('"If I receive" previews an amount, back to the last payment; Undo (button and Ctrl/Cmd+Z) walks changes back', async ({ page }) => {
   const errors = await open(page);
-  await page.locator('.ip-try input[type=range]').fill('2420');
+  const start = await page.locator('.ip-try-num').inputValue();
+  await tryAmount(page, 2420);
   await expect(page.locator('.sd-center')).toContainText('€2,000.00');
-  await page.getByRole('button', { name: '50/30/20' }).click();
+  if (await page.evaluate(() => ipLastPayment(ui.ipDraft) != null)) {
+    await page.getByRole('button', { name: /My last payment/ }).click();
+    await expect(page.locator('.ip-try-num')).toHaveValue(start);
+  }
+  await tryAmount(page, 2420);
+  await page.evaluate(() => ipApplyPreset('p503020'));
   await page.locator('.sd-handle[data-k="0"]').focus();
   await page.keyboard.press('ArrowRight');
   expect(await pcts(page)).toEqual([51, 29, 20]);
@@ -85,7 +95,7 @@ test('the slider previews live; Undo (button and Ctrl/Cmd+Z) walks changes back'
 
 test('the plan survives a reload', async ({ page }) => {
   const errors = await open(page);
-  await page.getByRole('button', { name: 'Even split' }).click();
+  await page.evaluate(() => ipApplyPreset('even'));
   await page.evaluate(() => ipCommit());
   await page.reload();
   await page.waitForFunction(() => typeof data !== 'undefined' && data && document.querySelector('.main .page'));

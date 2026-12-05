@@ -9,7 +9,7 @@ const balance = page => page.evaluate(() => data.accounts.find(a => a.id === 'ac
 const row = (page, id) => page.locator(`.tx-row[data-tx="${id}"]`);
 
 test('tap an amount: Enter saves, the balance follows, Undo puts it back', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await goPage(page, 'budget');
   const before = await balance(page);
   await row(page, 'tx_5').locator('.il').nth(1).click();
@@ -28,7 +28,7 @@ test('tap an amount: Enter saves, the balance follows, Undo puts it back', async
 });
 
 test('tap a name: Escape puts it back, leaving the field saves it', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await goPage(page, 'budget');
   await row(page, 'tx_4').locator('.il').first().click();
   let field = row(page, 'tx_4').locator('input.il-input');
@@ -48,7 +48,7 @@ test('tap a name: Escape puts it back, leaving the field saves it', async ({ pag
 });
 
 test('an amount a pocket can\'t pay is refused and nothing changes', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await page.evaluate(() => {
     const a = data.accounts.find(x => x.id === 'acc_demo1');
     a.pockets = (a.pockets || []).concat([{ id: 'pk_t', name: 'Tiny', icon: '🫙', amountSaved: 5, targetAmount: null }]);
@@ -65,7 +65,7 @@ test('an amount a pocket can\'t pay is refused and nothing changes', async ({ pa
 });
 
 test('Arrange: move a part of the page; the order is saved with your data; usual order comes back', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await goPage(page, 'budget');
   await page.getByRole('button', { name: 'Layout', exact: true }).click();
   await expect(page.locator('.ba-list[data-kind="sections"] .ba-row')).toHaveCount(8);
@@ -90,7 +90,7 @@ test('Arrange: move a part of the page; the order is saved with your data; usual
 });
 
 test('drag a transaction onto a category: it moves there, with Undo', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await goPage(page, 'budget');
   await expect.poll(() => page.evaluate(() => !!(document.querySelector('.tx-day') && document.querySelector('.tx-day').sortable && document.querySelector('.tx-day').sortable.option))).toBe(true);
   await row(page, 'tx_5').scrollIntoViewIfNeeded();
@@ -112,7 +112,7 @@ test('drag a transaction onto a category: it moves there, with Undo', async ({ p
 });
 
 test('categories: drag into order, rename in place (Escape cancels)', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await goPage(page, 'budget');
   await page.evaluate(() => setBudgetTab('categories'));
   const list = page.locator('.cat-sort[data-kind="expense"]');
@@ -141,7 +141,7 @@ test('categories: drag into order, rename in place (Escape cancels)', async ({ p
 });
 
 test('tap a category on the chart: the list shows it only; the chip takes it off', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await page.evaluate(() => { localStorage.setItem('trackr-budget-charts', '1'); localStorage.setItem('trackr-cat-fold', '1'); goPage('budget'); render(); });
   await page.locator('.donut-legend-row', { hasText: 'Food & Groceries' }).click();
   await expect(page.locator('.bl-filter')).toContainText('Food & Groceries');
@@ -161,7 +161,7 @@ test('tap a category on the chart: the list shows it only; the chip takes it off
 });
 
 test('budgets per category are on: budget, spent, left and over', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await page.evaluate(() => { data.budgetLimits = { exp_food: 80, exp_housing: 600 }; save(); goPage('budget'); setBudgetTab('budgets'); });
   await expect(page.locator('.bl-row')).toHaveCount(2);
   await expect(page.locator('.bl-row', { hasText: 'Food' })).toContainText('over');
@@ -179,7 +179,7 @@ test('budgets per category are on: budget, spent, left and over', async ({ page 
 });
 
 test('swipe the month with a finger', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await goPage(page, 'budget');
   const box = await page.locator('.bt-summary').boundingBox();
   const swipe = async (x0, x1) => {
@@ -196,7 +196,7 @@ test('swipe the month with a finger', async ({ page }) => {
 
 test('choose your budgets: tick a few, untick the rest, × removes one, Undo brings it back', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await page.evaluate(() => { data.budgetLimits = { exp_food: 220, exp_restaurants: 60, exp_housing: 600 }; save(); goPage('budget'); setBudgetTab('budgets'); });
   const limits = () => page.evaluate(() => ({ ...data.budgetLimits }));
   await page.getByRole('button', { name: 'Choose categories' }).click();

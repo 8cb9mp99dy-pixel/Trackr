@@ -14,7 +14,7 @@ const reached = page => page.evaluate(() => {
 });
 
 test('reached: it says so and offers to close; the money goes back to the main balance', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   const before = await reached(page);
   const rows = await page.evaluate(() => { const a = data.accounts.find(x => x.id === 'acc_demo1'); return a.pockets.map(p => pocketRowHtml(a, p)); });
   expect(rows.filter(r => r.includes('Goal reached')).length).toBe(1); // the bike, not the one without a goal
@@ -40,7 +40,7 @@ test('reached: it says so and offers to close; the money goes back to the main b
 });
 
 test('spent on the goal: an expense from the pocket; or to another pocket', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   const before = await reached(page);
   await page.evaluate(() => openPocketClose('acc_demo1', 'pk_bike'));
   await page.locator('.pc-opt', { hasText: 'Spent on the goal' }).click();
@@ -62,7 +62,7 @@ test('spent on the goal: an expense from the pocket; or to another pocket', asyn
 });
 
 test('reopen: back among the open pockets, its story kept; undo right after closing', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await reached(page);
   await page.evaluate(() => openPocketClose('acc_demo1', 'pk_bike'));
   await page.getByRole('button', { name: 'Close the pocket' }).click();

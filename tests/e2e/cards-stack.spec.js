@@ -21,7 +21,7 @@ const twoTone = (page, a, b, w, h) => page.evaluate(([a, b, w, h]) => new Promis
 }), [a, b, w, h]).then(bytes => ({ name: 'screenshot.png', mimeType: 'image/png', buffer: Buffer.from(bytes) }));
 
 test('the cards sit at the top of Budget; tapping the front one opens its details', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await page.evaluate(() => { data.settings.cardsView = 'swipe'; }); // these check the swipe view
   await threeCards(page);
   await expect(page.locator('.page .cw-track .cw-card')).toHaveCount(3);
@@ -50,7 +50,7 @@ test('the cards sit at the top of Budget; tapping the front one opens its detail
 });
 
 test('right-click or a long press opens the menu: copy the look, unlink, delete with undo', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await page.evaluate(() => { data.settings.cardsView = 'swipe'; }); // these check the swipe view
   await threeCards(page);
   await page.locator('.cw-card').first().click({ button: 'right' });
@@ -78,7 +78,7 @@ test('right-click or a long press opens the menu: copy the look, unlink, delete 
 });
 
 test('Arrange: drag a card to a new place, the order is saved', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await page.evaluate(() => { data.settings.cardsView = 'swipe'; }); // these check the swipe view
   await threeCards(page);
   await page.getByRole('button', { name: 'Arrange' }).click();
@@ -97,7 +97,7 @@ test('Arrange: drag a card to a new place, the order is saved', async ({ page })
 });
 
 test('crop a card out of a screenshot: card-shaped, kept like a photo, text readable', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await page.evaluate(() => { data.settings.cardsView = 'swipe'; }); // these check the swipe view
   await threeCards(page);
   await page.evaluate(() => openCardForm('c3'));
@@ -117,7 +117,7 @@ test('crop a card out of a screenshot: card-shaped, kept like a photo, text read
 });
 
 test('take the colours of a screenshot: a gradient you can still change', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await page.evaluate(() => { data.settings.cardsView = 'swipe'; }); // these check the swipe view
   await threeCards(page);
   await page.evaluate(() => openCardForm('c3'));
@@ -134,13 +134,13 @@ test('take the colours of a screenshot: a gradient you can still change', async 
 });
 
 test('a card number longer than 4 digits can never be typed or kept', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await page.evaluate(() => { data.settings.cardsView = 'swipe'; }); // these check the swipe view
   await threeCards(page);
   await page.evaluate(() => openCardForm('c3'));
   await page.locator('#cf-last4').pressSequentially('12345678');
   await expect(page.locator('#cf-last4')).toHaveValue('5678');
   await page.locator('#cf-type').fill('Revolut Metal');
-  await expect(page.locator('#cf-preview .cw-type')).toHaveText('Revolut Metal');
+  await expect(page.locator('#cf-preview .cw-front')).not.toContainText('Revolut Metal'); // no text above the logo (5 Dec 2026)
   expect(errors).toEqual([]);
 });

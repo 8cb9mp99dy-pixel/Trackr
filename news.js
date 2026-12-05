@@ -148,21 +148,24 @@ if (typeof module !== 'undefined' && module.exports) {
   /* The news card. kind: 'markets' | 'crypto' | 'both'. opts: { title, max, layout: 'feed' | 'strip' }.
      'feed': the first story big with its picture and a few lines, then headlines with small pictures.
      'strip': picture cards you swipe (phone Overview, Crypto page). */
+  const NEWS_MAX = 4;
   window.newsCardHtml = function (kind, opts) {
     opts = opts || {};
     const kinds = kind === 'both' ? ['markets', 'crypto'] : [kind];
     kinds.forEach(k => setTimeout(() => newsRefresh(k), 0));
-    const items = newsMerge(kinds.map(k => newsItems(k)), opts.max || 8);
+    // A few headlines, each with a little text (5 Dec 2026: "pas besoin d'en mettre autant… quelques-unes, mais avec un peu de texte"), everywhere.
+    const items = newsMerge(kinds.map(k => newsItems(k)), Math.min(NEWS_MAX, opts.max || NEWS_MAX));
+    const sum = it => (it.summary ? `<span class="nw-sum">${escHtml(it.summary)}</span>` : '');
     const head = `<div class="row-flex news-head"><div class="eyebrow">${escHtml(opts.title || 'News')}</div>${items.length ? `<button class="link-btn" onclick="${kinds.map(k => `newsRefresh('${k}',true)`).join(';')}" aria-label="Refresh the news">${ic('refresh', 14)}</button>` : ''}</div>`;
     if (!items.length) return `<div class="card nw ${opts.cls || ''}">${head}<div class="nw-empty">Headlines show here when you're online.</div></div>`;
     const link = (it, inner, cls) => `<a class="${cls}" href="${attr(it.link)}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
     if (opts.layout === 'strip') {
-      return `<div class="card nw nw-strip-card ${opts.cls || ''}">${head}<div class="nw-strip" tabindex="0" role="group" aria-label="${attr(opts.title || 'News')}">${items.map(it => link(it, `${img(it, 'nw-sp-img')}<span class="nw-sp-body"><b>${escHtml(it.title)}</b>${meta(it)}</span>`, 'nw-sp')).join('')}</div></div>`;
+      return `<div class="card nw nw-strip-card ${opts.cls || ''}">${head}<div class="nw-strip" tabindex="0" role="group" aria-label="${attr(opts.title || 'News')}">${items.map(it => link(it, `${img(it, 'nw-sp-img')}<span class="nw-sp-body"><b>${escHtml(it.title)}</b>${sum(it)}${meta(it)}</span>`, 'nw-sp')).join('')}</div></div>`;
     }
     const [top, ...rest] = items;
     return `<div class="card nw ${opts.cls || ''}">${head}
-      ${link(top, `${img(top, 'nw-top-img')}<span class="nw-top-body"><b>${escHtml(top.title)}</b>${top.summary ? `<span class="nw-sum">${escHtml(top.summary)}</span>` : ''}${meta(top)}</span>`, 'nw-top')}
-      <div class="nw-list">${rest.map(it => link(it, `${img(it, 'nw-li-img')}<span><b>${escHtml(it.title)}</b>${meta(it)}</span>`, 'nw-li')).join('')}</div>
+      ${link(top, `${img(top, 'nw-top-img')}<span class="nw-top-body"><b>${escHtml(top.title)}</b>${sum(top)}${meta(top)}</span>`, 'nw-top')}
+      <div class="nw-list">${rest.map(it => link(it, `${img(it, 'nw-li-img')}<span><b>${escHtml(it.title)}</b>${sum(it)}${meta(it)}</span>`, 'nw-li')).join('')}</div>
     </div>`;
   };
 }

@@ -163,8 +163,12 @@ if (typeof module !== 'undefined' && module.exports) {
     };
     return `
       <div class="modal-head"><div class="modal-title">Arrange Budget</div><button class="close-x" aria-label="Close" onclick="closeModal()">✕</button></div>
-      <div class="dim" style="font-size:13px;margin-bottom:14px;">Drag a line by its handle, or use the arrows. Your order is saved and goes to your other devices.</div>
-      <div class="eyebrow">Transactions tab</div>
+      <div class="seg-row" role="group" aria-label="Layout" style="margin-bottom:14px;">
+        <button class="seg ${budgetCleanOn() ? 'on' : ''}" onclick="budgetSetStyle('clean')">Clean</button>
+        <button class="seg ${budgetCleanOn() ? '' : 'on'}" onclick="budgetSetStyle('classic')">Classic (every part)</button>
+      </div>
+      <div class="dim" style="font-size:13px;margin-bottom:14px;">${budgetCleanOn() ? 'Clean: the month, your categories and the list; the rest under More. The order below is for Classic.' : 'Drag a line by its handle, or use the arrows. Your order is saved and goes to your other devices.'}</div>
+      <div class="eyebrow">Transactions tab (Classic)</div>
       ${list('sections', BUDGET_SECTIONS)}
       <div class="eyebrow" style="margin-top:18px;">Charts</div>
       ${list('charts', BUDGET_CHARTS)}
@@ -300,27 +304,45 @@ if (typeof module !== 'undefined' && module.exports) {
         ${nextBill ? `<button onclick="setBudgetTab('recurring')"><span>Next bill</span><b>${escHtml(nextBill.model.comment || 'Bill')} · ${daysTo(nextBill.next) === 0 ? 'today' : daysTo(nextBill.next) === 1 ? 'tomorrow' : `in ${daysTo(nextBill.next)} days`}</b></button>` : ''}
       </div>
     </div>`;
-    // Envelopes: a budget when there is one, else this month against the usual (the last 3 months).
+    const envelopes = budgetEnvelopesHtml(m, 6, 'Envelopes');
+    const calendar = budgetCalendarHtml(m);
+    return `<section class="card bg3" aria-label="Month at a glance">
+      <div class="bg3-strip" tabindex="0" onscroll="budgetGlanceScroll(this)">${flow}${envelopes}${calendar}</div>
+      <div class="bg3-dots" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
+    </section>`;
+  };
+  /* Envelopes: per expense category, its budget when there is one, else this month against the
+     usual (the average of the last 3 months). Budgets first, then the fullest. */
+  window.budgetEnvelopes = function (m) {
+    const segs = categorySpendingSegments(m, 'expense').filter(x => x.value > 0);
     const usual = {};
     [1, 2, 3].forEach(k => categorySpendingSegments(new Date(m.getFullYear(), m.getMonth() - k, 1), 'expense').forEach(x => { usual[x.id || 'u'] = (usual[x.id || 'u'] || 0) + x.value / 3; }));
-    const env = (data.categories.expense || []).map(c => {
+    return (data.categories.expense || []).map(c => {
       const st = typeof budgetStatus === 'function' ? budgetStatus(c.id, m) : null;
       const spent = (segs.find(x => x.id === c.id) || {}).value || 0;
       const aim = st ? st.limit : usual[c.id] || 0;
       return { c, spent, aim, budget: !!st, pct: aim > 0 ? spent / aim * 100 : spent > 0 ? 100 : 0 };
-    }).filter(e => e.spent > 0 || e.budget).sort((a, b) => (b.budget - a.budget) || b.pct - a.pct).slice(0, 6);
-    const envelopes = `<div class="bg-panel bg-env">
-      <div class="row-flex"><div class="eyebrow">Envelopes</div>${typeof budgetLimitsOn === 'function' && budgetLimitsOn() ? `<button class="link-btn" onclick="setBudgetTab('budgets')">Budgets ${ic('chevronRight', 13)}</button>` : ''}</div>
+    }).filter(e => e.spent > 0 || e.budget).sort((a, b) => (b.budget - a.budget) || b.pct - a.pct);
+  };
+  window.budgetEnvelopesHtml = function (m, max, title) {
+    const all = budgetEnvelopes(m), env = all.slice(0, max);
+    const more = all.length - env.length;
+    return `<div class="bg-panel bg-env">
+      <div class="row-flex"><div class="eyebrow">${escHtml(title)}</div>${typeof budgetLimitsOn === 'function' && budgetLimitsOn() ? `<button class="link-btn" onclick="setBudgetTab('budgets')">Budgets ${ic('chevronRight', 13)}</button>` : ''}</div>
       ${env.length ? env.map(e => {
-        const left = e.aim - e.spent, over = e.aim > 0 && left < 0;
-        return `<button class="bg-envrow" onclick="budgetFilterCat('expense','${e.c.id}')">
+        const left = e.aim - e.spent, over = e.aim > 0 && left < 0, on = budgetCatFilterOn('expense', e.c.id);
+        return `<button class="bg-envrow ${on ? 'on' : ''}" aria-pressed="${on}" onclick="budgetFilterCat('expense','${e.c.id}')">
           <span class="bg-env-top"><span>${escHtml(e.c.icon || '')} ${escHtml(e.c.name)}</span><span class="${over ? 'negative' : ''}">${e.aim > 0 ? (over ? `${fmtMoney(-left)} over` : `${fmtMoney(left)} left`) : fmtMoney(e.spent)}</span></span>
           <span class="bg-env-bar"><i style="width:${Math.min(100, e.pct).toFixed(1)}%;background:${over ? 'var(--negative)' : categoryChartColor('expense', e.c.id)}"></i></span>
           <span class="bg-env-sub">${fmtMoney(e.spent)} of ${e.aim > 0 ? fmtMoney(e.aim) : '—'} ${e.budget ? 'budget' : e.aim > 0 ? 'usual' : ''}</span>
         </button>`;
       }).join('') : '<div class="dim bg-none">No spending yet this month.</div>'}
+      ${more > 0 ? `<button class="link-btn b2-allcats" onclick="ui.budgetEnvAll=!ui.budgetEnvAll;render()">${ui.budgetEnvAll ? 'Fewer' : `${more} more`}</button>` : ''}
     </div>`;
-    // Calendar: Monday first; darker = more spent; a tap lists that day.
+  };
+  /* Calendar: Monday first; darker = more spent; a tap lists that day. */
+  window.budgetCalendarHtml = function (m) {
+    const ym = dateToYmd(m).slice(0, 7), today = todayYmd();
     const byDay = {};
     monthTransactions(m).filter(t => t.type === 'expense').forEach(t => { byDay[t.date] = (byDay[t.date] || 0) + txEUR(t); });
     const shade = budgetDayShades(byDay);
@@ -338,10 +360,83 @@ if (typeof module !== 'undefined' && module.exports) {
       <div class="bg-grid">${cells.join('')}</div>
       <div class="bg-cal-key"><span>Less</span>${[0, 1, 2, 3, 4].map(k => `<i class="bg-day s${k}"></i>`).join('')}<span>More</span></div>
     </div>`;
-    return `<section class="card bg3" aria-label="Month at a glance">
-      <div class="bg3-strip" tabindex="0" onscroll="budgetGlanceScroll(this)">${flow}${envelopes}${calendar}</div>
-      <div class="bg3-dots" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
+    return calendar;
+  };
+
+  /* ---- The clean Budget page (5 Dec 2026: "la page budget, c'est un bordel") ----
+     What the best budget apps share (Copilot, Monarch, EveryDollar): the month and what's left
+     first, then categories against their plan, then the transactions; the rest one tap away.
+     So: one header (month, kept / in / out, where it went), the transactions as one calm list,
+     categories and the calendar beside it (above the list on a phone), everything else (charts,
+     every month, import, export, cards) folded under "More". Nothing is removed: "Classic
+     layout" in Layout brings back every part in your order. */
+  window.budgetCleanOn = () => !(data.settings && data.settings.budgetLayout && data.settings.budgetLayout.style === 'classic');
+  window.budgetSetStyle = function (style) {
+    const before = JSON.stringify(data);
+    if (!data.settings.budgetLayout || typeof data.settings.budgetLayout !== 'object') data.settings.budgetLayout = {};
+    if (style === 'classic') data.settings.budgetLayout.style = 'classic'; else delete data.settings.budgetLayout.style;
+    save(); render();
+    offerUndo(style === 'classic' ? 'Classic layout' : 'Clean layout', before);
+  };
+  window.budgetHeroHtml = function (m) {
+    const now = appToday(), same = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth();
+    const min = budgetMinMonth(), max = budgetMaxMonth();
+    const atMin = same(m, min) || m < min, atMax = same(m, max) || m > max;
+    const n = monthTransactions(m).length;
+    const daysLeft = same(m, now) ? new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() : null;
+    const inc = monthIncome(m), out = monthExpenses(m), kept = inc - out, invested = monthInvested(m).net;
+    const segs = categorySpendingSegments(m, 'expense').filter(x => x.value > 0);
+    const cards = (data.cards || []).length;
+    return `<section class="card b2-hero" aria-label="${escHtml(monthLabel(m))}">
+      <div class="b2-top bt-head">
+        <button class="icon-btn-round" onclick="shiftBudgetMonth(-1)" ${atMin ? 'disabled' : ''} aria-label="Previous month">${ic('chevronLeft', 16)}</button>
+        <button class="b2-month" onclick="ui.budgetMore=true;ui.budgetMonths=true;render();setTimeout(()=>drillScroll&&drillScroll('.b2-more'),30)" title="Every month">
+          <b>${escHtml(monthLabel(m))}</b><span>${[n ? `${n} transaction${n === 1 ? '' : 's'}` : 'Nothing logged yet', daysLeft != null ? `${daysLeft} day${daysLeft === 1 ? '' : 's'} left` : ''].filter(Boolean).join(' · ')}</span>
+        </button>
+        <button class="icon-btn-round" onclick="shiftBudgetMonth(1)" ${atMax ? 'disabled' : ''} aria-label="Next month">${ic('chevronRight', 16)}</button>
+        <span class="b2-sp"></span>
+        <button class="btn small b2-cards" onclick="openCardsSheet()" title="Your bank cards">${ic('wallet', 14)} Cards${cards ? ` · ${cards}` : ''}</button>
+        <button class="btn small primary" onclick="openTxForm()">${ic('plus', 14)} Add</button>
+      </div>
+      <div class="b2-nums bt-summary">
+        <button class="b2-kept drill" onclick="drillMonth('net')"><span>${kept < 0 ? 'Short by' : 'Kept'}</span><b class="${kept < 0 ? 'negative' : ''}">${fmtMoney(Math.abs(kept))}</b></button>
+        <button class="drill" onclick="drillMonth('in')"><span>In</span><b class="positive">${fmtMoney(inc)}</b></button>
+        <button class="drill" onclick="drillMonth('out')"><span>Out</span><b class="negative">${fmtMoney(out)}</b></button>
+        ${invested ? `<button class="drill" onclick="drillMonth('invested')"><span>Invested</span><b>${fmtMoney(invested)}</b></button>` : ''}
+      </div>
+      ${segs.length ? `<div class="bg-split b2-split" role="group" aria-label="Where it went">${segs.slice(0, 8).map(x => `<button class="${budgetCatFilterOn('expense', x.id) ? 'on' : ''}" style="flex:${x.value};background:${x.color}" title="${escHtml(x.label)} · ${fmtMoney(x.value)}" aria-label="${escHtml(x.label)} ${fmtMoney(x.value)}" onclick="budgetFilterCat('expense', ${x.id ? `'${x.id}'` : 'null'})"></button>`).join('')}</div>
+        <div class="bg-leg b2-leg">${segs.slice(0, 5).map(x => `<button onclick="budgetFilterCat('expense', ${x.id ? `'${x.id}'` : 'null'})"><i style="background:${x.color}"></i>${escHtml(x.label)} <span class="dim">${fmtMoney(x.value)}</span></button>`).join('')}</div>` : ''}
     </section>`;
+  };
+  window.budgetCleanHtml = function (m, parts) {
+    const more = !!ui.budgetMore;
+    const goals = typeof completedGoalsHtml === 'function' ? completedGoalsHtml() : '';
+    return `${budgetHeroHtml(m)}
+    ${parts.review || ''}
+    <div class="b2">
+      <div class="b2-list">${parts.list}</div>
+      <section class="card b2-cats">${budgetEnvelopesHtml(m, ui.budgetEnvAll ? 99 : 5, 'Categories')}</section>
+      <section class="card b2-cal">${budgetCalendarHtml(m)}</section>
+      <section class="card b2-tools" aria-label="Tools">
+        <button class="b2-tool" onclick="setBudgetTab('import')">${ic('folder', 15)}<span>Import</span></button>
+        <button class="b2-tool" onclick="exportBudgetTransactionsExcel()">${ic('download', 15)}<span>Export</span></button>
+        <button class="b2-tool" onclick="openBudgetArrange()">${ic('grip', 15)}<span>Layout</span></button>
+        <button class="b2-tool" onclick="openCardsSheet()">${ic('wallet', 15)}<span>Cards</span></button>
+      </section>
+    </div>
+    <section class="b2-more card ${more ? 'open' : ''}">
+      <button class="bt-charts-head" onclick="ui.budgetMore=!ui.budgetMore;render()" aria-expanded="${more}">
+        <span style="min-width:0;"><span class="eyebrow" style="margin:0;">More</span><span class="bt-charts-sub">Charts, every month, completed goals</span></span>
+        <span aria-hidden="true">${more ? '⌃' : '⌄'}</span>
+      </button>
+      ${more ? `<div class="b2-more-body">${parts.months || ''}${parts.charts || ''}${goals}</div>` : ''}
+    </section>`;
+  };
+  /* Your cards, one tap from Budget (they left the top of the page on 5 Dec 2026; still on Accounts). */
+  window.openCardsSheet = function () { ui.modal = { type: 'cardsSheet' }; render(); };
+  window.__modalRenderers.cardsSheet = function () {
+    return `<div class="modal-head"><div class="modal-title">Your cards</div><button class="close-x" aria-label="Close" onclick="closeModal()">✕</button></div>
+      ${typeof cardsHtml === 'function' ? cardsHtml() : ''}`;
   };
   window.budgetGlanceScroll = function (el) {
     const i = Math.round(el.scrollLeft / Math.max(1, el.clientWidth * 0.86));

@@ -10,7 +10,7 @@ const pocket = page => page.evaluate(() => {
 });
 
 test('add a card: the picture follows the form, and a pasted number keeps only its end', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await page.evaluate(() => { data.settings.cardsView = 'swipe'; }); // these check the swipe view
   await pocket(page);
   await page.locator('.cw-empty').click();
@@ -34,12 +34,14 @@ test('add a card: the picture follows the form, and a pasted number keeps only i
   expect(JSON.stringify(await page.evaluate(() => data.cards))).not.toContain('411111');
   await expect(page.locator('.cw-track .cw-front .cw-money')).toContainText('Demo Projects');
   await expect(page.locator('.cw-track .cw-front')).not.toContainText('250.00');
-  await expect(page.locator('.cw-track .cw-front .cw-id')).toContainText('•••• 3775');
+  // Only the network's logo at the bottom right: no type or digits above it (5 Dec 2026); the digits stay in its name.
+  await expect(page.locator('.cw-track .cw-front .cw-id')).not.toContainText('3775');
+  await expect(page.locator('.cw-track .cw-card').first()).toHaveAttribute('aria-label', /ending 3775/);
   expect(errors).toEqual([]);
 });
 
 test('linked to a pocket, its moves show; no balance on the card', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await page.evaluate(() => { data.settings.cardsView = 'swipe'; }); // these check the swipe view
   await pocket(page);
   await page.evaluate(() => { data.cards = [{ id: 'card_1', bank: 'Revolut', network: 'visa', last4: '3775', finish: 'black', link: 'pk:acc_demo1:pk_proj' }]; goPage('accounts'); render(); });
@@ -57,7 +59,7 @@ test('linked to a pocket, its moves show; no balance on the card', async ({ page
 });
 
 test('swipe through them: the one in front is flat, the others turned, and it stays put after a redraw', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await page.evaluate(() => { data.settings.cardsView = 'swipe'; }); // these check the swipe view
   await page.evaluate(() => { data.cards = ['Revolut', 'bunq', 'ING'].map((b, i) => ({ id: 'card_' + i, bank: b, network: 'visa', finish: ['black', 'silver', 'white'][i], link: '' })); ui.cardIndex = 0; goPage('accounts'); render(); });
   await expect.poll(() => page.evaluate(() => document.querySelectorAll('.cw-card').length)).toBe(3);
@@ -84,7 +86,7 @@ test('swipe through them: the one in front is flat, the others turned, and it st
 
 test('the arrows go from card to card, even when a redraw comes while it slides', async ({ page }, info) => {
   test.skip(info.project.name === 'phone'); // a phone swipes: no arrows
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await page.evaluate(() => { data.settings.cardsView = 'swipe'; }); // these check the swipe view
   await page.evaluate(() => { data.cards = ['Revolut', 'bunq', 'ING'].map((b, i) => ({ id: 'card_' + i, bank: b, network: 'visa', finish: ['black', 'silver', 'white'][i], link: '' })); ui.cardIndex = 0; goPage('budget'); render(); });
   await page.getByRole('button', { name: 'Next card' }).click();
@@ -103,7 +105,7 @@ test('the arrows go from card to card, even when a redraw comes while it slides'
 
 test('reduced motion: flat cards; the eye hides the amounts', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await page.evaluate(() => { data.settings.cardsView = 'swipe'; }); // these check the swipe view
   await pocket(page);
   await page.evaluate(() => { data.cards = [{ id: 'c1', bank: 'Revolut', finish: 'black', link: 'pk:acc_demo1:pk_proj' }, { id: 'c2', bank: 'ING', finish: 'white', link: 'acc:acc_demo1' }]; render(); });
@@ -116,7 +118,7 @@ test('reduced motion: flat cards; the eye hides the amounts', async ({ page }) =
 });
 
 test('your own image is kept like a goal photo, and an old document just has no cards', async ({ page }) => {
-  const errors = await openApp(page);
+  const errors = await openApp(page, { classicBudget: true });
   await page.evaluate(() => { data.settings.cardsView = 'swipe'; }); // these check the swipe view
   await page.evaluate(async () => {
     const c = document.createElement('canvas'); c.width = 800; c.height = 500; c.getContext('2d').fillRect(0, 0, 800, 500);

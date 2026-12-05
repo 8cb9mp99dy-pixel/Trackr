@@ -1522,7 +1522,8 @@ html.compact .tab-row { margin-bottom: 12px; }
 .ov-col-l { font-size: 11px; color: var(--light-text-dim); }
 .ov-col.now .ov-col-l { color: inherit; font-weight: 700; }
 /* Animations: once, when the Overview opens. */
-.ov-anim .ov-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: ovDraw 1.1s .1s cubic-bezier(.4,0,.2,1) forwards; }
+/* The line fades in whole (5 Dec 2026): a dash draw-in, measured on the stretched chart (preserveAspectRatio none + non-scaling stroke), stopped partway along. */
+.ov-anim .ov-line { opacity: 0; animation: pcFade .7s .1s ease-out forwards; }
 .ov-anim .ov-area { opacity: 0; animation: pcFade .8s .5s ease-out forwards; }
 .ov-anim .ov-mix span { animation: ovGrowX .8s cubic-bezier(.2,.8,.2,1) both; animation-delay: var(--d); transform-origin: left; }
 .ov-anim .ov-track i { animation: ovGrowX .9s .15s cubic-bezier(.2,.8,.2,1) both; transform-origin: left; }
