@@ -5084,10 +5084,10 @@ window.__modalRenderers.tx = function (p) {
       </div>
       <div id="tx-eur" class="tx-eur dim" aria-live="polite">${txEurLine(p)}</div>
       ${isTransfer ? '' : `
-      <label class="field"><span class="label-text">${p.type === 'income' ? 'From whom?' : 'Where / who?'} <span style="opacity:.6;">(start typing — past names are suggested)</span></span>
-        <input id="tx-name" value="${escHtml(p.comment || '')}" placeholder="${p.type === 'income' ? 'e.g. Salary, Parents' : 'e.g. Albert Heijn'}" autocomplete="off" oninput="onTxNameInput(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();txNext();}">
-      </label>
-      <div id="tx-suggestions" class="tx-suggestions">${txSuggestionsHtml()}</div>
+      <div class="field tx-what-f"><span class="label-text" id="tx-what-l">${p.type === 'income' ? 'From whom?' : 'Where / who?'} <span style="opacity:.6;">(tap a past one to fill everything in)</span></span>
+        <input id="tx-what" name="tx-search-q" type="text" role="combobox" aria-autocomplete="list" aria-controls="tx-suggestions" aria-labelledby="tx-what-l" value="${escHtml(p.comment || '')}" placeholder="${p.type === 'income' ? 'e.g. Salary, Parents' : 'e.g. Albert Heijn'}" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" enterkeyhint="next" oninput="onTxNameInput(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();txNext();}">
+      </div>
+      <div id="tx-suggestions" class="tx-suggestions" aria-label="Past names">${txSuggestionsHtml()}</div>
       ${isEdit && typeof merchantFormLineHtml === 'function' ? merchantFormLineHtml(p) : ''}`}`;
   } else if (step === 2 && isTransfer) {
     const endpointSelect = (field, value) => `
@@ -5101,7 +5101,7 @@ window.__modalRenderers.tx = function (p) {
       <div style="text-align:center;font-size:20px;opacity:.5;margin:2px 0;">↓</div>
       <label class="field"><span class="label-text">To</span>${endpointSelect('to', p.to)}</label>
       ${txInvestToggleHtml(p)}
-      <label class="field"><span class="label-text">Name <span style="opacity:.6;">(optional)</span></span><input id="tx-name" value="${escHtml(p.comment || '')}" placeholder="e.g. Monthly savings" autocomplete="off" onchange="updateTxField('comment',this.value)"></label>
+      <div class="field tx-what-f"><span class="label-text" id="tx-what-l">What for? <span style="opacity:.6;">(optional)</span></span><input id="tx-what" name="tx-search-q" type="text" aria-labelledby="tx-what-l" value="${escHtml(p.comment || '')}" placeholder="e.g. Monthly savings" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other" onchange="updateTxField('comment',this.value)"></div>
       <div style="font-size:12px;opacity:.65;margin-top:10px;line-height:1.5;">Moves your own money between two places (bank, pocket, broker or exchange cash) — it isn't counted as income or spending. Currencies are converted automatically.</div>`;
   } else if (step === 2) {
     body = `
@@ -5285,11 +5285,56 @@ function txPickSub(id) { const p = ui.modal.payload; p.subCategoryId = p.subCate
 function txFocusStep() {
   const p = ui.modal && ui.modal.payload;
   if (!p || (p.step || 1) !== 1) return;
-  const el = document.getElementById(p.amount ? (p.type === 'transfer' ? 'tx-amount' : 'tx-name') : 'tx-amount');
+  const el = document.getElementById(p.amount ? (p.type === 'transfer' ? 'tx-amount' : 'tx-what') : 'tx-amount');
   if (el && document.activeElement !== el) { try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); } }
 }
+/* Past names for the name field, best first. A name you typed in full is
+   offered too (tapping it fills in its category, account…). Names match like logos (txNameKey:
+   case, accents and spaces ignored); the newest spelling is shown. Order: the same name, then
+   names that start with what you typed, then a word that starts with it, then anywhere in it;
+   ties go to the name used most, then the newest. With nothing typed: the names you use most
+   in the last 4 months. Pure (tested in the page, tx-suggest.spec). */
+function txNameSuggestions(txs, type, typed, today, max) {
+  const q = txNameKey(typed), words = String(typed || '').trim().toLowerCase();
+  const by = new Map();
+  (txs || []).forEach(t => {
+    if (!t || !t.comment || (type && t.type !== type)) return;
+    const k = txNameKey(t.comment);
+    if (!k) return;
+    let e = by.get(k);
+    if (!e) { e = { key: k, name: t.comment, date: '', count: 0, recent: 0, t }; by.set(k, e); }
+    e.count++;
+    if (String(t.date || '') >= e.date) { e.date = String(t.date || ''); e.name = t.comment; e.t = t; }
+    const age = today && t.date ? Date.parse(today) - Date.parse(t.date) : NaN;
+    if (age >= 0 && age <= 122 * 864e5) e.recent++;
+  });
+  let list = Array.from(by.values());
+  if (q) {
+    const rank = e => {
+      if (e.key === q) return 0;
+      if (e.key.startsWith(q)) return 1;
+      if (words && e.name.toLowerCase().split(/[^\p{L}\p{N}]+/u).some(w => w.startsWith(words))) return 2;
+      return e.key.includes(q) ? 3 : 9;
+    };
+    list = list.map(e => Object.assign(e, { rank: rank(e) })).filter(e => e.rank < 9)
+      .sort((a, b) => a.rank - b.rank || b.count - a.count || (b.date > a.date ? 1 : b.date < a.date ? -1 : 0));
+  } else {
+    list = list.filter(e => e.recent > 0).sort((a, b) => b.recent - a.recent || (b.date > a.date ? 1 : -1));
+  }
+  return list.slice(0, max || 12).map(e => ({ name: e.name, key: e.key, count: e.count, categoryId: e.t.categoryId || '', logo: e.t.logo || '' }));
+}
 function txSuggestionsHtml() {
-  return (ui.txSuggestions || []).map(s => `<button type="button" class="tx-chip" onclick="applyTxSuggestion('${escHtml(s).replace(/'/g, "\\'")}')">${escHtml(s)}</button>`).join('');
+  const p = ui.modal && ui.modal.payload;
+  if (!p || p.type === 'transfer') return '';
+  const list = txNameSuggestions(data.budgetTransactions, p.type, p.comment || '', todayYmd(), 12);
+  ui.txSuggestions = list.map(x => x.name);
+  const typedKey = txNameKey(p.comment || '');
+  const cats = data.categories[p.type === 'income' ? 'income' : 'expense'] || [];
+  return list.map(x => {
+    const c = cats.find(cc => cc.id === x.categoryId);
+    const on = x.key === typedKey && !!p.categoryId && p.categoryId === x.categoryId;
+    return `<button type="button" class="tx-chip tx-sugg ${on ? 'on' : ''}" data-n="${escHtml(x.name)}" onpointerdown="event.preventDefault()" onclick="applyTxSuggestion(this.dataset.n)" title="${escHtml(x.name)}${c ? ' · ' + escHtml(c.name) : ''}">${c && c.icon ? `<span aria-hidden="true">${c.icon}</span>` : ''}<span class="tx-sugg-n">${escHtml(x.name)}</span>${x.count > 1 ? `<span class="tx-sugg-c">×${x.count}</span>` : ''}</button>`;
+  }).join('');
 }
 function updateTxField(field, value) {
   if (!ui.modal) return;
@@ -5316,13 +5361,8 @@ function updateTxField(field, value) {
 function onTxNameInput(value) {
   if (!ui.modal) return;
   ui.modal.payload.comment = value;
-  const q = value.trim().toLowerCase();
-  const matches = q.length >= 2
-    ? Array.from(new Set(data.budgetTransactions.filter(t => t.comment && t.comment.toLowerCase().includes(q) && t.comment.toLowerCase() !== q).map(t => t.comment))).slice(0, 4)
-    : [];
-  ui.txSuggestions = matches;
   const container = document.getElementById('tx-suggestions');
-  if (container) container.innerHTML = txSuggestionsHtml();
+  if (container) { container.innerHTML = txSuggestionsHtml(); container.scrollLeft = 0; }
 }
 /* Item 9: clicking a suggestion auto-fills every field that can reasonably be reused from the
    most recent past transaction with that exact name — category, sub-category, logo, location,

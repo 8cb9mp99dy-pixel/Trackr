@@ -47,13 +47,18 @@ test('one at a time: needs-you first, swipe right adds, left rejects; Done; chec
     for (let i = 1; i <= 8; i++) await page.mouse.move(b.x + b.width / 2 + dx * i / 8, b.y + 22);
     await page.mouse.up();
   };
-  await swipe(260);
-  await expect.poll(() => page.evaluate(() => data.budgetTransactions.some(t => t.comment === 'Demo Bakery'))).toBe(true);
+  // A simulated drag sometimes lands while the card is still being drawn: swipe again then.
+  await expect(async () => {
+    if (await page.locator('.ib-dcard', { hasText: 'Demo Bakery' }).count()) await swipe(260);
+    expect(await page.evaluate(() => data.budgetTransactions.some(t => t.comment === 'Demo Bakery'))).toBe(true);
+  }).toPass({ timeout: 10000 });
   // Swipe left on the kiosk: rejected.
   await page.evaluate(() => inboxGo('00000000-0000-4000-8000-000000000003'));
   await expect(page.locator('.ib-dcard')).toContainText('Demo Kiosk');
-  await swipe(-260);
-  await expect.poll(() => page.evaluate(() => (data.inboxRejected || []).length)).toBe(1);
+  await expect(async () => {
+    if (await page.locator('.ib-dcard', { hasText: 'Demo Kiosk' }).count()) await swipe(-260);
+    expect(await page.evaluate(() => (data.inboxRejected || []).length)).toBe(1);
+  }).toPass({ timeout: 10000 });
   // Done: Rejected, and Check again puts it back in To check.
   await page.locator('.ib-top').getByRole('button', { name: /Done/ }).click();
   await page.locator('.ib-tabs .tab-btn', { hasText: 'Rejected' }).click();

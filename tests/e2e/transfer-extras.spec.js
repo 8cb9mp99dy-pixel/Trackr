@@ -15,7 +15,7 @@ test('a transfer keeps its name and logo; the logo shows on the row', async ({ p
   // The form has the name on step 2 and the logo under More options.
   await page.evaluate(id => openTxForm(id), t.id);
   await page.evaluate(() => txGo(2));
-  await expect(page.locator('#tx-name')).toHaveValue('Monthly savings');
+  await expect(page.locator('#tx-what')).toHaveValue('Monthly savings');
   await page.evaluate(() => txGo(3));
   await expect(page.locator('#tf-logo')).toHaveValue('assets/icons/icon-32.png');
   expect(errors).toEqual([]);
