@@ -51,8 +51,30 @@ function merchantTop(txs, from, n) {
     .sort((a, b) => b.total - a.total || b.count - a.count).slice(0, n || 8);
 }
 
+/* Where you bought most (6 Dec 2026, "chez quel vendeur j'ai acheté le plus, pour mes courses"):
+ * rows [{ key, name, date, eur, cat, logo }] (an expense +, a refund −), between from and to
+ * (both included, '' = no bound), only one category's expenses when categoryId is given (refunds
+ * then left out: they have no expense category). → [{ key, name, total, count, avg, share, last, logo }]
+ * biggest first; share = part of the total of the list. */
+function merchantRank(rows, from, to, categoryId) {
+  const by = {};
+  (rows || []).forEach(x => {
+    if (!x || !x.key || !x.date || (from && x.date < from) || (to && x.date > to)) return;
+    if (categoryId && (x.eur < 0 || x.cat !== categoryId)) return;
+    const g = by[x.key] || (by[x.key] = { key: x.key, name: x.name, total: 0, count: 0, spent: 0, last: '', logo: '' });
+    g.total += x.eur;
+    if (x.eur > 0) { g.count++; g.spent += x.eur; }
+    if (x.date >= g.last) { g.last = x.date; g.name = x.name; if (x.logo) g.logo = x.logo; } else if (!g.logo && x.logo) g.logo = x.logo;
+  });
+  const list = Object.values(by).filter(g => g.total > 0.004);
+  const sum = list.reduce((s, g) => s + g.total, 0) || 1;
+  const r2 = n => Math.round(n * 100) / 100;
+  return list.map(g => ({ key: g.key, name: g.name, total: r2(g.total), count: g.count, avg: g.count ? r2(g.spent / g.count) : 0, share: g.total / sum, last: g.last, logo: g.logo }))
+    .sort((a, b) => b.total - a.total || b.count - a.count || (a.name < b.name ? -1 : 1));
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { merchantStats, merchantTop };
+  module.exports = { merchantStats, merchantTop, merchantRank };
 } else {
   /* Expenses (+) and refunds (−) with a name, in EUR. */
   const rows = () => data.budgetTransactions.filter(t => (t.type === 'expense' || t.type === 'income') && t.comment && t.date)
@@ -113,6 +135,63 @@ if (typeof module !== 'undefined' && module.exports) {
           <span class="mer-name"><b>${escHtml(g.name)}</b><small>${g.count}× · ${fmtMoney(g.S.avg)} each time · ${fmtMoney(g.S.perMonth)} a month</small><span class="things-bar"><i style="width:${(g.total / max * 100).toFixed(1)}%"></i></span></span>
           <b class="mer-total">${fmtMoney(g.total)}</b>
         </button>`).join('')}</div>
+      </div>`;
+  };
+
+  /* Budget → Where you shop (6 Dec 2026): every shop or place ranked by what you spent there, for
+     a period and, if you pick one, a category ("Groceries": which supermarket). Tap one: its page. */
+  const SHOP_PERIODS = [['month', 'This month'], ['3m', '3 months'], ['12m', '12 months'], ['all', 'All time']];
+  const shopRange = per => {
+    const t = todayYmd(), d = appToday();
+    const ago = k => dateToYmd(new Date(d.getFullYear(), d.getMonth() - k, 1));
+    if (per === 'month') { const m = ui.budgetMonth || d; const a = dateToYmd(new Date(m.getFullYear(), m.getMonth(), 1)), b = dateToYmd(new Date(m.getFullYear(), m.getMonth() + 1, 0)); return [a, b < t ? b : t, monthLabel(m)]; }
+    if (per === '3m') return [ago(2), t, 'last 3 months'];
+    if (per === 'all') return ['', t, 'all time'];
+    return [ago(11), t, 'last 12 months'];
+  };
+  // Bills (rent, subscriptions: anything that repeats) aren't shops: left out unless you ask.
+  const isBill = t => !!(t.recurringId || t.nature === 'Fixed' || t.auto);
+  const shopData = bills => shopRows().filter(x => bills || !isBill(x.t)).map(x => ({ key: x.key, name: x.name, date: x.date, eur: x.eur, cat: x.t.type === 'expense' ? x.t.categoryId : null, logo: x.t.logo || '' }));
+  window.shopsTopLine = function () {
+    const [a, b] = shopRange('12m'), top = merchantRank(shopData(!!ui.shopsBills), a, b)[0];
+    return top ? { name: top.name, total: top.total, count: top.count } : null;
+  };
+  window.shopsViewHtml = function () {
+    const per = ui.shopsPer || '12m', cat = ui.shopsCat || '';
+    const bills = !!ui.shopsBills, [from, to, label] = shopRange(per), rows = shopData(bills);
+    const cats = (data.categories.expense || []).map(c => ({ c, total: merchantRank(rows, from, to, c.id).reduce((s, g) => s + g.total, 0) })).filter(x => x.total > 0).sort((x, y) => y.total - x.total);
+    const catOn = cats.find(x => x.c.id === cat) ? cat : '';
+    const list = merchantRank(rows, from, to, catOn), total = list.reduce((s, g) => s + g.total, 0);
+    const shown = ui.shopsAll ? list : list.slice(0, 15), max = list.length ? list[0].total : 1;
+    const c = catOn ? cats.find(x => x.c.id === catOn).c : null, top = list[0];
+    const letter = n => `<span class="mer-letter" aria-hidden="true">${escHtml((n || '?').trim().charAt(0).toUpperCase())}</span>`;
+    return `
+      <div class="shops">
+        <div class="shops-bar">
+          <div class="seg-row" role="group" aria-label="Period" style="margin:0;">${SHOP_PERIODS.map(([v, l]) => `<button class="seg ${per === v ? 'on' : ''}" aria-pressed="${per === v}" onclick="ui.shopsPer='${v}';ui.shopsAll=false;render()">${l}</button>`).join('')}</div>
+          <label class="switch-row shops-bills"><span>Include bills</span><button class="toggle ${bills ? 'on' : ''}" aria-pressed="${bills}" onclick="ui.shopsBills=!ui.shopsBills;render()" aria-label="Include rent, subscriptions and other repeating payments"></button></label>
+        </div>
+        <div class="shops-cats" role="group" aria-label="Category">
+          <button class="chip ${catOn ? '' : 'on'}" onclick="ui.shopsCat='';ui.shopsAll=false;render()">All</button>
+          ${cats.map(x => `<button class="chip ${catOn === x.c.id ? 'on' : ''}" onclick="ui.shopsCat='${escHtml(x.c.id)}';ui.shopsAll=false;render()">${x.c.icon ? `<span aria-hidden="true">${x.c.icon}</span> ` : ''}${escHtml(x.c.name)}</button>`).join('')}
+        </div>
+        ${top ? `<div class="card shops-hero">
+          <div class="eyebrow">${c ? `${escHtml(c.name)} · ` : ''}${escHtml(label)}</div>
+          <div class="shops-hero-main"><span class="mer-logo big">${top.logo ? logoImg(top.logo, 40) : letter(top.name)}</span>
+            <div><div class="shops-hero-t">You bought most at <b>${escHtml(top.name)}</b></div>
+            <div class="dim">${fmtMoney(top.total)} · ${top.count} time${top.count === 1 ? '' : 's'} · ${Math.round(top.share * 100)}% of ${fmtMoney(total)}${c ? ` spent on ${escHtml(c.name)}` : ''} at ${list.length} place${list.length === 1 ? '' : 's'}</div></div>
+          </div>
+        </div>
+        <div class="card shops-list">
+          ${shown.map((g, i) => `<button class="mer-row" onclick="openMerchant('${escHtml(g.key)}')">
+            <span class="shops-rank num">${i + 1}</span>
+            <span class="mer-logo">${g.logo ? logoImg(g.logo, 26) : letter(g.name)}</span>
+            <span class="mer-name"><b>${escHtml(g.name)}</b><small>${g.count}× · ${fmtMoney(g.avg)} each time · last ${escHtml(shortDay(g.last))}</small><span class="things-bar"><i style="width:${(g.total / max * 100).toFixed(1)}%"></i></span></span>
+            <span class="shops-amt"><b class="mer-total">${fmtMoney(g.total)}</b><small class="dim num">${Math.round(g.share * 100)}%</small></span>
+          </button>`).join('')}
+          ${list.length > shown.length ? `<button class="btn small" style="margin-top:10px;" onclick="ui.shopsAll=true;render()">Show all ${list.length}</button>` : ''}
+        </div>` : `<div class="card"><div class="empty-state"><div class="title">Nothing spent here yet</div><div class="sub">Give your expenses a name (the shop or place) and they're grouped here.</div></div></div>`}
+        <div class="dim" style="font-size:12.5px;margin-top:10px;line-height:1.5;">Names are grouped however they're written ("ALBERT-HEIJN" = "Albert Heijn"); refunds from a shop are taken off its total. ${bills ? 'Bills are included.' : 'Rent, subscriptions and other repeating payments are left out: "Include bills" adds them.'}</div>
       </div>`;
   };
 

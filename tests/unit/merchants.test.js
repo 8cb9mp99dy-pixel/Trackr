@@ -37,3 +37,24 @@ test('the shops where you spent most, under their newest spelling', () => {
   ], '2025-11-01', 5);
   assert.deepEqual(top.map(g => [g.name, g.total, g.count]), [['Albert Heijn', 75, 2], ['Jumbo', 60, 1]]);
 });
+
+test('merchantRank: where you bought most, for a period and a category (6 Dec 2026)', () => {
+  const { merchantRank } = require('../../merchants.js');
+  const rows = [
+    { key: 'freshmarket', name: 'Fresh Market', date: '2026-10-02', eur: 40, cat: 'food' },
+    { key: 'freshmarket', name: 'FRESH MARKET', date: '2026-10-09', eur: 60, cat: 'food', logo: 'x.png' },
+    { key: 'freshmarket', name: 'Fresh Market', date: '2026-10-10', eur: -10, cat: null }, // a refund
+    { key: 'cornershop', name: 'Corner Shop', date: '2026-10-05', eur: 30, cat: 'food' },
+    { key: 'bistro', name: 'Bistro', date: '2026-10-06', eur: 25, cat: 'out' },
+    { key: 'cornershop', name: 'Corner Shop', date: '2026-08-01', eur: 500, cat: 'food' }, // before the period
+  ];
+  const all = merchantRank(rows, '2026-10-01', '2026-10-31');
+  assert.deepStrictEqual(all.map(g => [g.name, g.total, g.count]), [['Fresh Market', 90, 2], ['Corner Shop', 30, 1], ['Bistro', 25, 1]]);
+  assert.strictEqual(all[0].avg, 50);
+  assert.strictEqual(all[0].logo, 'x.png');
+  assert.ok(Math.abs(all.reduce((s, g) => s + g.share, 0) - 1) < 1e-9);
+  // One category: its expenses only (no refunds), and every date when no bound.
+  const food = merchantRank(rows, '', '', 'food');
+  assert.deepStrictEqual(food.map(g => [g.name, g.total]), [['Corner Shop', 530], ['FRESH MARKET', 100]]);
+  assert.deepStrictEqual(merchantRank([], '', ''), []);
+});

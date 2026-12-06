@@ -416,6 +416,23 @@ const DEFAULT_PAYMENT_METHODS = [
   { id: 'pm_dd', name: 'Direct Debit', icon: '📝' },
 ];
 function cloneJson(v) { return JSON.parse(JSON.stringify(v)); }
+/* Security (6 Dec 2026): what comes from outside (the cloud, a backup file, a setup code, an inbox
+   item) is read without the keys that could reach into JavaScript's own objects ("__proto__",
+   "constructor", "prototype"): an edited file can't change how the app behaves. Pure. */
+function safeJsonParse(text) {
+  return JSON.parse(text, (k, v) => (k === '__proto__' || ((k === 'constructor' || k === 'prototype') && v && typeof v === 'object') ? undefined : v));
+}
+/* A Supabase address must be https (or this computer, for tests): the secret never travels in clear. */
+function syncUrlOk(url) {
+  return /^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(url || '') || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(url || '');
+}
+/* A long random secret for sync: 32 characters from the device's secure random generator. */
+function makeSyncSecret() {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789', out = [], buf = new Uint32Array(32);
+  crypto.getRandomValues(buf);
+  buf.forEach(n => out.push(abc[n % abc.length]));
+  return out.join('');
+}
 /* Fills in whatever's missing from `value` using `def`'s shape, recursively — plain objects are
    merged key by key (existing values always win, missing keys get the default), arrays and
    anything else are only replaced when entirely absent (arrays hold real data, not schema, so
@@ -735,7 +752,7 @@ async function supabaseRpc(fn, body) {
   // (the stored jsonb, or the JSON literal `null` when nothing's stored yet for this secret) —
   // an empty database is a valid, non-error outcome, not a parse failure.
   if (!text) return null;
-  return JSON.parse(text);
+  return safeJsonParse(text);
 }
 /* ---------- Sync engine ----------
    One function, syncNow(), does all syncing, and everything else just asks it to run: a save, the
@@ -2473,7 +2490,9 @@ if (window.visualViewport) { visualViewport.addEventListener('resize', syncVisua
 const scrollKeyOf = el => el.tagName + '.' + (String(el.className && el.className.baseVal != null ? el.className.baseVal : el.className).trim().split(/\s+/)[0] || '');
 const focusKeyOf = el => [el.tagName, el.id, el.getAttribute('name'), el.getAttribute('aria-label'), el.getAttribute('placeholder'), el.getAttribute('type')].join('|');
 let renderedWhere = null; // the page and window last drawn: ui.page has already changed when a redraw starts
-const whereNow = () => { const p = ui.modal && ui.modal.payload; return ui.page + '|' + (ui.modal ? ui.modal.type + ':' + (p && typeof p === 'object' ? p.id || p.txId || p.goalId || p.title || '' : '') : ''); };
+/* The page, and on Budget the view opened from its dashboard (a new view starts at its top too). */
+const pageKey = () => ui.page + (ui.page === 'budget' ? ':' + (ui.budgetTab || 'transactions') : '');
+const whereNow = () => { const p = ui.modal && ui.modal.payload; return pageKey() + '|' + (ui.modal ? ui.modal.type + ':' + (p && typeof p === 'object' ? p.id || p.txId || p.goalId || p.title || '' : '') : ''); };
 function renderKeep(app) {
   if (!app) return null;
   const where = renderedWhere;
@@ -2498,7 +2517,7 @@ function renderRestore(app, kept) {
   const was = renderedWhere;
   renderedWhere = now;
   if (!app || !kept || !was) return;
-  if (was.split('|')[0] !== ui.page) { window.scrollTo(0, 0); return; } // another page starts at its top
+  if (was.split('|')[0] !== now.split('|')[0]) { window.scrollTo(0, 0); return; } // another page (or Budget view) starts at its top
   if (kept.where !== now) return;
   if (kept.scrolled.length) {
     const seen = {};
@@ -2689,6 +2708,18 @@ function togglePrivacy() {
   try { localStorage.setItem(PRIVACY_KEY, privacyOn() ? '0' : '1'); } catch (e) {}
   render();
 }
+/* Security (6 Dec 2026): amounts hide by themselves when you leave the app (this device only). */
+const PRIVACY_LEAVE_KEY = 'trackr-privacy-leave';
+function privacyOnLeave() { try { return localStorage.getItem(PRIVACY_LEAVE_KEY) === '1'; } catch (e) { return false; } }
+function togglePrivacyOnLeave() { try { localStorage.setItem(PRIVACY_LEAVE_KEY, privacyOnLeave() ? '0' : '1'); } catch (e) {} render(); }
+function privacyHideOnLeave() {
+  if (!privacyOnLeave() || privacyOn()) return;
+  try { localStorage.setItem(PRIVACY_KEY, '1'); } catch (e) {}
+  // Drawn at once (not when idle): the app switcher takes its picture now.
+  try { render(); } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) privacyHideOnLeave(); });
+window.addEventListener('pagehide', privacyHideOnLeave);
 function closeModal() { ui.modal = null; render(); }
 
 /* ===================== Modal dispatcher (filled in per-page) ===================== */
@@ -3323,7 +3354,8 @@ function budgetGroups() {
       ...(typeof budgetForecastTab === 'function' ? [{ id: 'forecast', label: 'Forecast' }] : []),
       ...(budgetLimitsOn() ? [{ id: 'budgets', label: 'Budgets' }] : []),
     ] },
-    { id: 'setup', label: 'Setup', tabs: [{ id: 'categories', label: 'Categories & rules' }, { id: 'import', label: 'Import' }] },
+    { id: 'shops', label: 'Where you shop', tabs: [{ id: 'shops', label: 'Where you shop' }] },
+    { id: 'setup', label: 'Setup', tabs: [{ id: 'categories', label: 'Categories & rules' }, { id: 'import', label: 'Imports' }] },
   ];
 }
 function budgetGroupOf(tab) { return budgetGroups().find(g => g.tabs.some(t => t.id === tab)) || budgetGroups()[0]; }
@@ -3345,11 +3377,11 @@ function renderBudget() {
     </div>
     ${typeof budgetCleanOn === 'function' && budgetCleanOn() ? '' : `${typeof cardsHtml === 'function' ? cardsHtml() : ''}
     ${typeof completedGoalsHtml === 'function' ? completedGoalsHtml() : ''}`}
-    <div class="tab-row budget-tabs">
-      ${budgetGroups().map(g => `<button class="tab-btn ${group.id === g.id ? 'active' : ''}" onclick="setBudgetGroup('${g.id}')">${g.label}</button>`).join('')}
-    </div>
-    ${group.tabs.length > 1 ? `<div class="seg-row budget-subtabs">${group.tabs.map(t => `<button class="seg ${ui.budgetTab === t.id ? 'on' : ''}" onclick="setBudgetTab('${t.id}')">${t.label}</button>`).join('')}</div>` : ''}
+    ${ui.budgetTab === 'transactions'
+      ? (typeof budgetHubHtml === 'function' && !(typeof budgetCleanOn === 'function' && budgetCleanOn()) ? budgetHubHtml() : '') // the clean layout puts it under the month
+      : typeof budgetViewHeadHtml === 'function' ? budgetViewHeadHtml(group) : ''}
     ${ui.budgetTab === 'transactions' ? budgetTransactionsTab() : ''}
+    ${ui.budgetTab === 'shops' && typeof shopsViewHtml === 'function' ? shopsViewHtml() : ''}
     ${ui.budgetTab === 'recurring' ? budgetRecurringTab() : ''}
     ${ui.budgetTab === 'forecast' && typeof budgetForecastTab === 'function' ? budgetForecastTab() : ''}
     ${ui.budgetTab === 'totals' ? budgetTotalsTab() : ''}
@@ -3694,7 +3726,7 @@ function monthRecapData(monthDate) {
   const next = new Date(monthDate.getFullYear(), monthDate.getMonth() + 1, 1);
   const nextYm = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}`;
   const upcoming = typeof activeRecurringSeries === 'function'
-    ? activeRecurringSeries().map(x => ({ x, date: recurringDueDate(nextYm, x.st.day) })).filter(u => u.date >= todayYmd() || u.date.startsWith(nextYm)).filter(u => u.date.startsWith(nextYm))
+    ? activeRecurringSeries().map(x => ({ x, date: recurringDueDate(nextYm, x.st.day) })).filter(u => u.date >= todayYmd() || u.date.startsWith(nextYm)).filter(u => u.date.startsWith(nextYm) && !(u.x.st.until && u.date > u.x.st.until))
     : [];
   return { monthDate, income, expenses, saved: income - expenses, rate: income ? (income - expenses) / income * 100 : null, prevExp, top, biggest, budgets, nwChange, upcoming, count: txs.length };
 }
@@ -4330,6 +4362,10 @@ function attachToRecurringSeries(record, opts) {
   }
   if (month > st.lastMonth) st.lastMonth = month;
   if (st.every && record.date > recurLast(st)) st.lastDate = record.date;
+  // Its end, as set in the form (an older caller that doesn't say keeps it).
+  if (opts && opts.until !== undefined) {
+    if (opts.until) { st.until = opts.until; if (opts.times) st.times = opts.times; else delete st.times; } else { delete st.until; delete st.times; }
+  }
   st.stopped = false;
 }
 /* Adds every entry that has come due since the last one, up to today. Returns how many. */
@@ -4361,6 +4397,7 @@ function runRecurring() {
     for (let ym = nextYm(st.lastMonth); ym <= thisMonth && guard < 24; ym = nextYm(ym), guard++) {
       const date = recurringDueDate(ym, st.day);
       if (date > today) break; // not yet — it appears on its day
+      if (st.until && date > st.until) break; // it has ended
       st.lastMonth = ym;
       if (data.budgetTransactions.some(t => t.recurringId === id && ymOf(t.date) === ym)) continue; // already logged by hand
       const entry = recurringEntry(id, model, ym, st.day);
@@ -4421,8 +4458,37 @@ function activeRecurringSeries() {
     const st = data.recurring[id];
     const model = recurringModel(id);
     if (!st || st.stopped || !model) return null;
-    return { id, st, model, next: recurNext(st), rhythm: recurOf(st), perMonth: recurPerMonth(st, model.amount) };
+    const next = recurNext(st);
+    if (st.until && !next) return null; // ended: endedRecurringSeries()
+    return { id, st, model, next, rhythm: recurOf(st), perMonth: recurPerMonth(st, model.amount) };
   }).filter(Boolean).sort((a, b) => a.next < b.next ? -1 : a.next > b.next ? 1 : 0);
+}
+/* Series that reached their end (6 Dec 2026): newest end first. */
+function endedRecurringSeries() {
+  return Object.keys(data.recurring || {}).map(id => {
+    const st = data.recurring[id], model = recurringModel(id);
+    if (!st || st.stopped || !model || !st.until || recurNext(st)) return null;
+    return { id, st, model };
+  }).filter(Boolean).sort((a, b) => (a.st.until < b.st.until ? 1 : -1));
+}
+/* Under the list: what ended by itself, folded. */
+function recurringEndedHtml() {
+  const list = endedRecurringSeries();
+  if (!list.length) return '';
+  return `<details class="card rec-ended" style="margin-top:14px;" ${ui.recEndedOpen ? 'open' : ''} ontoggle="ui.recEndedOpen=this.open">
+    <summary><span class="eyebrow" style="margin:0;">Ended</span> <span class="dim" style="font-size:13px;">${list.length} reached their last date</span></summary>
+    <div class="stack-gap-8" style="margin-top:10px;">${list.map(({ id, st, model }) => `<div class="row-flex" style="gap:10px;"><div style="min-width:0;flex:1;">${txRowDisplayHtml(model)}<div class="dim" style="font-size:12px;padding-left:50px;">${escHtml(recurLabel(st))} · ended ${escHtml(shortDay(st.until))}</div></div>
+      <label class="rec-end-pick" title="Let it go on">${ic('calendar', 13)}<span>Extend</span><input type="date" aria-label="New last day" min="${escHtml(todayYmd())}" onchange="setRecurringEnd('${id}', this.value)"></label></div>`).join('')}</div>
+  </details>`;
+}
+/* Sets or takes away the end of a series from the Recurring list. */
+function setRecurringEnd(id, until) {
+  const st = data.recurring && data.recurring[id];
+  if (!st) return;
+  if (until && !/^\d{4}-\d{2}-\d{2}$/.test(until)) return;
+  if (until) st.until = until; else delete st.until;
+  delete st.times;
+  save(); render();
 }
 /* ---- Was it paid? One month of a series ----
    paid: logged or imported (or the automatic entry confirmed) at about the usual amount;
@@ -4450,6 +4516,7 @@ function recurringMonthState(x, ym) {
   if (recurIsShort(st)) return recurringShortState(x, ym);
   const due = recurringDueDate(ym, st.day), occ = recurringOccurrences(x.id);
   if (!occ.length || ym < ymOf(occ[0].date)) return null;
+  if (st.until && due > st.until) return null; // after its end
   if (st.every && !recurDates(st, `${ym}-01`, recurMonthEnd(ym)).length) return null;
   if ((st.missed || []).includes(ym)) return { state: 'missed', due, ym };
   const here = occ.filter(t => ymOf(t.date) === ym);
@@ -4586,10 +4653,15 @@ function budgetRecurringTab() {
         ${txRowDisplayHtml(model)}
         ${recurringStateChipHtml({ id, st, model }, recurringMonthState({ id, st, model }, ym))}
         <div class="row-flex" style="margin-top:6px;padding-left:50px;gap:10px;">
-          <div style="font-size:12px;opacity:.6;">${escHtml(recurLabel(st))} · next: ${escHtml(ymdToDate(next).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }))}${rhythm.id === 'month' ? '' : ` · about ${fmtMoney(monthly, model.currency)} a month`}</div>
-          <button class="btn small" onclick="stopRecurringSeries('${id}')">Stop</button>
+          <div style="font-size:12px;opacity:.6;">${escHtml(recurLabel(st))} · next: ${escHtml(ymdToDate(next).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }))}${rhythm.id === 'month' ? '' : ` · about ${fmtMoney(monthly, model.currency)} a month`}${st.until ? ` · <b>${escHtml(recurEndLabel(st))}</b>` : ''}</div>
+          <div class="rec-end-ctl">
+            <label class="rec-end-pick" title="The last day it can come">${ic('calendar', 13)}<span>${st.until ? 'Ends' : 'Set an end'}</span><input type="date" aria-label="Last day of ${escHtml(model.comment || 'this item')}" min="${escHtml(next)}" value="${escHtml(st.until || '')}" onchange="setRecurringEnd('${id}', this.value)"></label>
+            ${st.until ? `<button class="btn small ghost" onclick="setRecurringEnd('${id}', '')" title="It goes on with no end">No end</button>` : ''}
+            <button class="btn small" onclick="stopRecurringSeries('${id}')">Stop</button>
+          </div>
         </div>
       </div>`).join('')}</div>
+      ${recurringEndedHtml()}
       <div style="font-size:12px;opacity:.65;margin-top:10px;line-height:1.5;">Each one is added by itself on its day (not before). To change the amount, the day or how often it comes from now on, tap it and edit. Logging or importing the real one replaces the automatic one.</div>` : `
       <div class="card"><div class="empty-state"><div class="emoji">🔄</div><div class="title">No recurring items yet</div><div class="sub">Turn on "Repeats" when you add a payment, an income or a transfer (e.g. €200 into a pocket), and it is added by itself every month on the same day.</div></div></div>`}
     ${typeof expenseScannerHtml === 'function' ? expenseScannerHtml() : ''}`;
@@ -5049,7 +5121,7 @@ function blankTxDraft() {
 function openTxForm(id, prefill) {
   const existing = id ? data.budgetTransactions.find(t => t.id === id) : null;
   const st = existing && data.recurring && data.recurring[existing.recurringId];
-  ui.modal = { type: 'tx', payload: existing ? Object.assign({}, existing, { step: 1 }, st ? { every: recurOf(st).id, everyDays: st.days } : {}) : Object.assign(blankTxDraft(), prefill || {}, { step: 1 }) };
+  ui.modal = { type: 'tx', payload: existing ? Object.assign({}, existing, { step: 1 }, st ? { every: recurOf(st).id, everyDays: st.days, endMode: st.until ? (st.times ? 'times' : 'date') : 'never', until: st.until || '', times: st.times || '' } : {}) : Object.assign(blankTxDraft(), prefill || {}, { step: 1 }) };
   ui.txSuggestions = [];
   render();
   txFocusStep();
@@ -5194,7 +5266,8 @@ function txRepeatSeries(p) {
 function txRepeatHtml(p) {
   const every = p.every || 'month', st = txRepeatSeries(p), date = p.date || todayYmd(), amount = parseFloat(p.amount) || 0;
   const pattern = recurPattern(st, date), after = date > todayYmd() ? date : todayYmd();
-  const hits = recurDates(st, recurAddDays(after, 1), recurAddDays(after, 400)).slice(0, 3);
+  const until = txRepeatUntil(p);
+  const hits = recurDates(Object.assign({}, st, { until: until || undefined }), recurAddDays(after, 1), recurAddDays(after, 400)).slice(0, 3);
   const verb = p.type === 'income' ? 'Brings in' : p.type === 'transfer' ? 'Moves' : 'Costs';
   const costs = [every === 'month' ? '' : `about <b>${fmtMoney(recurPerMonth(st, amount), p.currency)}</b> a month`, every === 'year' ? '' : `<b>${fmtMoney(amount * recurOf(st).perYear, p.currency)}</b> a year`].filter(Boolean);
   const cell = c => `<span class="rc-cell ${c.on ? 'on' : ''} ${c.past ? 'past' : ''}">${c.label || ''}</span>`;
@@ -5202,14 +5275,42 @@ function txRepeatHtml(p) {
     <div class="rc">
       <div class="tx-chips">${RECUR_RHYTHMS.map(r => `<button type="button" class="tx-chip ${r.id === every ? 'on' : ''}" onclick="updateTxField('every','${r.id}');txRepeatShow()">${r.chip}</button>`).join('')}</div>
       ${every === 'twice' ? `<div class="rc-days" role="group" aria-label="Which two days">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button type="button" class="rc-day ${st.days.includes(d) ? 'on' : ''}" aria-pressed="${st.days.includes(d)}" aria-label="${RECUR_DAY_NAMES[d]}" onclick="txRepeatDay(${d})">${RECUR_DAY_NAMES[d][0]}</button>`).join('')}</div>` : ''}
+      ${txRepeatEndHtml(p, st)}
       <div class="rc-preview">
         <div class="rc-shape ${pattern.kind}" aria-hidden="true">${pattern.kind === 'weeks' ? ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => `<span class="rc-head">${d}</span>`).join('') : ''}${pattern.cells.map(cell).join('')}</div>
         <div class="rc-text">
-          <div class="rc-next"><span>Next</span> ${hits.map(d => `<i>${escHtml(ymdToDate(d).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }))}</i>`).join(' · ')}</div>
+          <div class="rc-next"><span>Next</span> ${hits.length ? hits.map(d => `<i>${escHtml(ymdToDate(d).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }))}</i>`).join(' · ') : '<i>none: this is the last one</i>'}</div>
+          ${until ? `<div class="rc-last"><span>Last</span> <i>${escHtml(ymdToDate(until).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }))}</i>${p.endMode === 'times' ? ` · ${+p.times} in all` : ''}</div>` : ''}
           ${amount ? `<div class="rc-cost">${verb} ${costs.join(', ')}</div>` : ''}
         </div>
       </div>
     </div>`;
+}
+/* When it ends (6 Dec 2026): never, on a date, or after a number of times counted from this one. */
+function txRepeatUntil(p) {
+  const mode = p.endMode || 'never', date = p.date || todayYmd();
+  if (mode === 'date') return /^\d{4}-\d{2}-\d{2}$/.test(p.until || '') ? (p.until < date ? date : p.until) : '';
+  if (mode === 'times') return +p.times >= 1 ? recurNthDate(txRepeatSeries(p), date, Math.min(999, Math.floor(+p.times))) : '';
+  return '';
+}
+function txRepeatEndHtml(p) {
+  const mode = p.endMode || 'never', seg = (v, l) => `<button type="button" class="seg ${mode === v ? 'on' : ''}" aria-pressed="${mode === v}" onclick="txRepeatEnd('${v}')">${l}</button>`;
+  return `<div class="rc-end">
+      <span class="rc-end-l">Ends</span>
+      <div class="seg-row" role="group" aria-label="When it ends" style="margin:0;">${seg('never', 'Never')}${seg('date', 'On a date')}${seg('times', 'After…')}</div>
+      ${mode === 'date' ? `<input type="date" class="rc-end-in" aria-label="Last day" min="${escHtml(p.date || todayYmd())}" value="${escHtml(p.until || '')}" onchange="updateTxField('until',this.value);txRepeatShow()">` : ''}
+      ${mode === 'times' ? `<label class="rc-end-times"><input type="number" class="rc-end-in" inputmode="numeric" min="1" max="999" step="1" aria-label="How many times in all" value="${escHtml(String(p.times || ''))}" placeholder="12" onchange="updateTxField('times',this.value);txRepeatShow()"> times in all</label>` : ''}
+    </div>`;
+}
+function txRepeatEnd(mode) {
+  const p = ui.modal.payload;
+  if (mode === 'date' && !p.until) {
+    // A first guess you can change: a year from its day.
+    const d = ymdToDate(p.date || todayYmd()); d.setFullYear(d.getFullYear() + 1); p.until = dateToYmd(d);
+  }
+  if (mode === 'times' && !p.times) p.times = '12';
+  updateTxField('endMode', mode);
+  txRepeatShow();
 }
 /* The preview sits at the bottom of a long step: bring it into view when it changes. */
 function txRepeatShow() { const el = document.querySelector('.rc-preview'); if (el) el.scrollIntoView({ block: 'nearest' }); }
@@ -5452,7 +5553,8 @@ function saveTxForm() {
   if (prior && !isTransfer && !prior.accountId) linkTxAccount(record, record.accountId);
   else applyTxToAccountBalance(record, 1);
   if (record.logo && record.comment) shareTxLogoByName(record.comment, record.logo);
-  attachToRecurringSeries(record, { setDay: !!prior && prior.nature === 'Fixed', every: p.every, days: p.every === 'twice' ? txRepeatSeries(p).days : undefined });
+  attachToRecurringSeries(record, { setDay: !!prior && prior.nature === 'Fixed', every: p.every, days: p.every === 'twice' ? txRepeatSeries(p).days : undefined,
+    until: txRepeatUntil(p), times: (p.endMode === 'times' && txRepeatUntil(p)) ? Math.floor(+p.times) : 0 });
   runRecurring();
   save(); closeModal();
   if (typeof p._then === 'function') { if (data.budgetTransactions.some(t => t.id === record.id)) p._then([record.id], record); return; } // the page that filled it in finishes its part (unless the save was refused)
@@ -6921,6 +7023,7 @@ function settingsDisplayHtml() {
       ${boolSettingRow('Classic navigation', 'classicNav', 'Every page in the side bar, as before. Off: Home · Money (budget, income plan, inbox) · Wealth (overview, cash, pockets, investments, watchlist, debts) · Plan (goals, emergency, insights). Same pages, grouped differently.')}
       ${boolSettingRow('Category budgets', 'categoryBudgets', 'A monthly limit per spending category: the Budgets tab in Budget, how much is left, and alerts at 80 % and 100 %. Your limits stay saved when it\'s off.')}
       <div class="row-flex"><span style="font-size:13.5px;">Hide amounts <span style="opacity:.65;">(this device only)</span></span><div class="toggle ${privacyOn() ? 'on' : ''}" onclick="togglePrivacy()"></div></div>
+      <div class="row-flex"><div><div style="font-size:13.5px;">Hide amounts when I leave the app <span style="opacity:.65;">(this device only)</span></div><div style="font-size:12px;opacity:.65;margin-top:2px;">Switching app or locking the phone hides every amount, so the app switcher and anyone glancing see none. The eye shows them again.</div></div><div class="toggle ${privacyOnLeave() ? 'on' : ''}" role="switch" aria-checked="${privacyOnLeave()}" aria-label="Hide amounts when I leave the app" onclick="togglePrivacyOnLeave()" style="flex:none;"></div></div>
       <label class="field"><span class="label-text">Twelve Data API key <span style="opacity:.6;">(ticker search &amp; live prices)</span></span>
         <input id="settings-twelvedata-key" value="${escHtml(s.twelveDataApiKey || '')}" placeholder="Paste your free API key from twelvedata.com" onchange="updateSetting('twelveDataApiKey', this.value.trim())">
       </label>
@@ -7101,7 +7204,7 @@ async function restoreExcelBackup(file) {
     const wb = XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: 'array' });
     const { json, expected } = TrackrExcelBackup.readWorkbook(XLSX, wb);
     if ((await sha256Hex(json)) !== expected) throw new Error("The data in this file doesn't match its fingerprint — it was changed or damaged, so it won't be restored.");
-    const parsed = JSON.parse(json);
+    const parsed = safeJsonParse(json);
     if (!(parsed && Array.isArray(parsed.accounts) && Array.isArray(parsed.budgetTransactions) && parsed.settings)) throw new Error("This doesn't contain Trackr data.");
     await restoreFromJson(json, `the Excel backup "${file.name}"`);
   } catch (e) {
@@ -7128,13 +7231,13 @@ async function handleImportBackupFile(file) {
   try {
     const text = await file.text();
     let parsed;
-    try { parsed = JSON.parse(text); }
+    try { parsed = safeJsonParse(text); }
     catch (e) { throw new Error("This file isn't valid JSON."); }
     // An encrypted backup (Settings → Emergency pack): ask for its passphrase, then carry on.
     if (parsed && parsed.format === 'trackr-encrypted-v1' && typeof decryptJson === 'function') {
       const pass = typeof passphraseDialog === 'function' ? await passphraseDialog({ title: 'Encrypted backup', text: 'This backup is encrypted. Type its passphrase.' }) : prompt('This backup is encrypted. Type its passphrase:');
       if (pass == null) return;
-      try { parsed = JSON.parse(await decryptJson(parsed, pass)); }
+      try { parsed = safeJsonParse(await decryptJson(parsed, pass)); }
       catch (e) { throw new Error('Wrong passphrase, or the file was changed — nothing was restored.'); }
     }
     // Deliberately not exhaustive — just enough that a random unrelated JSON file (or a CSV/Excel
@@ -7725,7 +7828,7 @@ function parseSupabaseSetupCode(text) {
     const raw = String(text || '').replace(/\s+/g, '');
     const at = raw.indexOf(SUPABASE_SETUP_CODE_PREFIX);
     if (at < 0) return null;
-    const o = JSON.parse(decodeURIComponent(escape(atob(raw.slice(at + SUPABASE_SETUP_CODE_PREFIX.length)))));
+    const o = safeJsonParse(decodeURIComponent(escape(atob(raw.slice(at + SUPABASE_SETUP_CODE_PREFIX.length)))));
     if (!o || !o.u || !o.k || !o.s) return null;
     return { url: String(o.u).replace(/\/+$/, ''), anonKey: String(o.k), secret: String(o.s) };
   } catch (e) { return null; }
@@ -7811,7 +7914,7 @@ function settingsSupabaseSyncHtml() {
       <div class="form-grid" style="margin:12px 0;">
         <label class="field span-2"><span class="label-text">Project URL</span><input id="sb-url" placeholder="https://xxxxxxxxxxxx.supabase.co" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
         <label class="field span-2"><span class="label-text">Anon public key</span><input id="sb-anon-key" type="password" placeholder="eyJhbGciOi…"></label>
-        <label class="field span-2"><span class="label-text">Your secret code</span><input id="sb-secret" type="password" placeholder="A long, private code only you know"></label>
+        <label class="field span-2"><span class="label-text">Your secret code <button type="button" class="link-btn" onclick="const f=document.getElementById('sb-secret');f.value=makeSyncSecret();f.type='text';">Make one</button></span><input id="sb-secret" type="password" autocomplete="new-password" placeholder="A long, private code only you know"></label>
       </div>
       <button class="btn primary" onclick="connectSupabaseSync('manual')">Connect</button>`;
   const state = syncStatusState();
@@ -7932,6 +8035,9 @@ async function connectSupabaseSync(mode) {
     creds = { url: val('sb-url').replace(/\/+$/, ''), anonKey: val('sb-anon-key'), secret: val('sb-secret') };
     if (!creds.url || !creds.anonKey || !creds.secret) { setSupabaseSyncStatusText('Fill in all three fields.'); return; }
   }
+  // Security (6 Dec 2026): only an https address, and a secret long enough not to be guessed.
+  if (!syncUrlOk(creds.url)) { setSupabaseSyncStatusText('The project URL must start with https:// (like https://abcd.supabase.co), so your secret never travels in clear.'); return; }
+  if (creds.secret.length < 12 && !confirm(`This secret code is only ${creds.secret.length} characters.\n\nYour secret is the only lock on your data in the cloud: anyone who guesses it can read it. A long one (Make one gives 32 random characters) can't be guessed.\n\nUse this short one anyway?`)) return;
   syncState.conflict = null;
   syncState.legacy = null;
   saveSupabaseSyncConfig({ url: creds.url, anonKey: creds.anonKey, secret: creds.secret, lastSeenUpdatedAt: null, pending: syncLocalHasContent() });

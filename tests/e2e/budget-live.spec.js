@@ -41,7 +41,9 @@ test('tap a name: Escape puts it back, leaving the field saves it', async ({ pag
   await field.fill('StreamBox Family');
   await page.locator('.page-title').click(); // leave the field
   await expect.poll(() => tx(page, 'tx_4').then(t => t.comment)).toBe('StreamBox Family');
-  // The rest of the row still opens the form.
+  // The rest of the row still opens the form (in the middle of the screen: the dashboard above
+  // pushes the list down, and a phone's bottom bar covers the very bottom).
+  await row(page, 'tx_4').evaluate(el => el.scrollIntoView({ block: 'center' }));
   await row(page, 'tx_4').locator('.row-flex, div').first().click({ position: { x: 4, y: 4 } });
   await expect(page.locator('.modal')).toBeVisible();
   expect(errors).toEqual([]);
@@ -93,7 +95,7 @@ test('drag a transaction onto a category: it moves there, with Undo', async ({ p
   const errors = await openApp(page, { classicBudget: true });
   await goPage(page, 'budget');
   await expect.poll(() => page.evaluate(() => !!(document.querySelector('.tx-day') && document.querySelector('.tx-day').sortable && document.querySelector('.tx-day').sortable.option))).toBe(true);
-  await row(page, 'tx_5').scrollIntoViewIfNeeded();
+  await row(page, 'tx_5').evaluate(el => el.scrollIntoView({ block: 'center' }));
   const r = await row(page, 'tx_5').boundingBox();
   await page.mouse.move(r.x + 60, r.y + r.height / 2);
   await page.mouse.down();

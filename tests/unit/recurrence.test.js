@@ -128,3 +128,27 @@ test('the last day of a month', () => {
   assert.strictEqual(recurMonthEnd('2028-02'), '2028-02-29');
   assert.strictEqual(recurMonthEnd('2026-12'), '2026-12-31');
 });
+
+test('a series can end: on a date or after n times (6 Dec 2026)', () => {
+  const { recurNthDate, recurEnded, recurEndLabel } = require('../../recurrence.js');
+  // Every month on the 5th, until 5 Feb 2027: nothing after it.
+  const monthly = { day: 5, lastMonth: '2026-10', until: '2027-02-05' };
+  assert.deepEqual(recurDates(monthly, '2026-11-01', '2027-12-31'), ['2026-11-05', '2026-12-05', '2027-01-05', '2027-02-05']);
+  assert.strictEqual(recurNext(Object.assign({}, monthly, { lastMonth: '2027-02' })), '');
+  // Weekly from Monday 19 Oct, 4 times: the 4th is 9 Nov.
+  const weekly = { every: 'week', from };
+  assert.strictEqual(recurNthDate(weekly, from, 1), from);
+  assert.strictEqual(recurNthDate(weekly, from, 4), '2026-11-09');
+  assert.deepEqual(recurDates(Object.assign({}, weekly, { until: '2026-11-09' }), from, '2027-01-01').length, 4);
+  // Monthly, 12 times from 31 Jan: the last day of each short month, then 31 Dec.
+  assert.strictEqual(recurNthDate({ day: 31 }, '2027-01-31', 12), '2027-12-31');
+  assert.strictEqual(recurNthDate({ day: 31 }, '2027-01-31', 2), '2027-02-28');
+  assert.strictEqual(recurNthDate(weekly, from, 0), '');
+  assert.strictEqual(recurEnded({ until: '2026-11-09' }, '2026-11-10'), true);
+  assert.strictEqual(recurEnded({ until: '2026-11-09' }, '2026-11-09'), false);
+  assert.strictEqual(recurEnded({}, '2030-01-01'), false);
+  assert.strictEqual(recurEndLabel({ until: '2027-03-14' }), 'until 14 Mar 2027');
+  assert.strictEqual(recurEndLabel({ until: '2027-03-14', times: 12 }), '12 times, the last on 14 Mar 2027');
+  assert.strictEqual(recurEndLabel({}), '');
+  assert.strictEqual(recurIcsRule({ every: 'week', until: '2027-03-14' }), 'FREQ=WEEKLY;UNTIL=20270314');
+});

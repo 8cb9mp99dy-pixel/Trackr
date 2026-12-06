@@ -94,7 +94,7 @@ if (typeof window !== 'undefined') {
       if (x.st.every) { recurDates(x.st, recurAddDays(recurLast(x.st), 1), to).forEach(d => events.push({ date: d < today ? fcAddDays(today, 1) : d, amount: amt, label: t.comment || 'Recurring', kind: 'recurring' })); return; }
       const [y, m] = x.st.lastMonth.split('-').map(Number);
       const firstYm = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
-      fcMonthlyDates(x.st.day, fcAddDays(today, -1), to, firstYm).forEach(d => events.push({ date: d < today ? fcAddDays(today, 1) : d, amount: amt, label: t.comment || 'Recurring', kind: 'recurring' }));
+      fcMonthlyDates(x.st.day, fcAddDays(today, -1), to, firstYm).filter(d => !x.st.until || d <= x.st.until).forEach(d => events.push({ date: d < today ? fcAddDays(today, 1) : d, amount: amt, label: t.comment || 'Recurring', kind: 'recurring' }));
     });
     const on = data.settings.forecastUsual !== false;
     const usual = on && !accountId ? forecastUsualFlows() : { income: 0, expense: 0, months: 0 };

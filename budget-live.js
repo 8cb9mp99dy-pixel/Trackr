@@ -413,6 +413,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const goals = typeof completedGoalsHtml === 'function' ? completedGoalsHtml() : '';
     return `${budgetHeroHtml(m)}
     ${parts.review || ''}
+    ${budgetHubHtml()}
     <div class="b2">
       <div class="b2-list">${parts.list}</div>
       <section class="card b2-cats">${budgetEnvelopesHtml(m, ui.budgetEnvAll ? 99 : 5, 'Categories')}</section>
@@ -431,6 +432,65 @@ if (typeof module !== 'undefined' && module.exports) {
       </button>
       ${more ? `<div class="b2-more-body">${parts.months || ''}${parts.charts || ''}${goals}</div>` : ''}
     </section>`;
+  };
+  /* ---- The Budget dashboard (6 Dec 2026): "pas un vieux menu" ----
+     Instead of the Transactions / Totals / Planning / Setup tabs, the month comes first, then one
+     tile per place to go, each with its live figure; a tile opens its view, which has "‹ Budget"
+     to come back (and its neighbours, for Planning and Setup). */
+  const VIEW_TITLES = { totals: 'Totals', recurring: 'Recurring', forecast: 'Forecast', budgets: 'Budgets', shops: 'Where you shop', categories: 'Categories & rules', import: 'Imports' };
+  window.budgetViewTitle = id => VIEW_TITLES[id] || 'Budget';
+  const safe = f => { try { return f(); } catch (e) { return null; } };
+  function hubTiles() {
+    const now = appToday(), y = now.getFullYear(), m = ui.budgetMonth || now, ym = ymOf(dateToYmd(m));
+    const tiles = [];
+    // Totals: what you kept this year.
+    const year = safe(() => { let inc = 0, out = 0; for (let i = 0; i <= now.getMonth(); i++) { const d = new Date(y, i, 1); inc += monthIncome(d); out += monthExpenses(d); } return { inc, out }; }) || { inc: 0, out: 0 };
+    const kept = year.inc - year.out;
+    tiles.push({ id: 'totals', icon: 'pie', label: 'Totals', value: `${kept < 0 ? '−' : ''}${fmtMoney(Math.abs(kept))}`, tone: kept < 0 ? 'negative' : '', sub: `${kept < 0 ? 'short' : 'kept'} in ${y} · in ${fmtMoney(year.inc)}, out ${fmtMoney(year.out)}` });
+    // Recurring: fixed costs a month, and what waits for you.
+    const series = safe(() => activeRecurringSeries()) || [];
+    const fixedOut = series.filter(x => x.model.type === 'expense').reduce((s, x) => s + toEUR(x.perMonth, x.model.currency), 0);
+    const waiting = series.filter(x => { const st = safe(() => recurringMonthState(x, ym)); return st && st.state === 'expected'; }).length;
+    const next = series.find(x => x.next >= todayYmd());
+    tiles.push({ id: 'recurring', icon: 'refresh', label: 'Recurring', value: `${fmtMoney(fixedOut)}<small> /month</small>`, sub: waiting ? `${waiting} to confirm` : next ? `next: ${escHtml(next.model.comment || 'item')} · ${escHtml(shortDay(next.next))}` : `${series.length} repeating`, dot: waiting > 0 });
+    // Forecast: the bank total in 30 days.
+    if (typeof forecastData === 'function') {
+      const F = safe(() => forecastData(30));
+      if (F && F.end) tiles.push({ id: 'forecast', icon: 'trend', label: 'Forecast', value: fmtMoney(F.end.balance), sub: F.lowest && F.lowest.balance < F.end.balance - 0.5 ? `in 30 days · lowest ${fmtMoney(F.lowest.balance)} on ${escHtml(shortDay(F.lowest.date))}` : 'in your accounts in 30 days' });
+    }
+    // Budgets: how many categories went over this month.
+    if (budgetLimitsOn()) {
+      const st = (data.categories.expense || []).map(c => budgetStatus(c.id, m)).filter(Boolean);
+      const over = st.filter(x => x.level === 'over').length, near = st.filter(x => x.level === 'near').length;
+      tiles.push({ id: 'budgets', icon: 'target', label: 'Budgets', value: st.length ? (over ? `${over} over` : 'On plan') : 'None set', tone: over ? 'negative' : '', sub: st.length ? `${st.length} with a budget${near ? ` · ${near} close` : ''} · ${escHtml(monthLabel(m))}` : 'Set a monthly amount per category', dot: over > 0 });
+    }
+    // Where you shop: the top one over 12 months.
+    const top = typeof shopsTopLine === 'function' ? safe(() => shopsTopLine()) : null;
+    tiles.push({ id: 'shops', icon: 'receipt', label: 'Where you shop', value: top ? escHtml(top.name) : '—', sub: top ? `${fmtMoney(top.total)} · ${top.count}× in 12 months` : 'Name your expenses to see it', text: true });
+    // Categories & rules.
+    const cats = (data.categories.expense || []).length + (data.categories.income || []).length, rules = typeof txRules === 'function' ? txRules().length : 0;
+    tiles.push({ id: 'categories', icon: 'list', label: 'Categories & rules', value: `${cats}`, sub: `categor${cats === 1 ? 'y' : 'ies'} · ${rules} rule${rules === 1 ? '' : 's'}` });
+    // Imports: the last one, to undo.
+    const imps = typeof recentImports === 'function' ? safe(() => recentImports()) || [] : [];
+    const last = imps[0];
+    tiles.push({ id: 'import', icon: 'folder', label: 'Imports', value: imps.length ? `${imps.length}` : 'Import', sub: last ? `last ${escHtml(shortDay(dateToYmd(new Date(last.at))))} · take one back here` : 'a bank file (Excel, CSV)' });
+    return tiles;
+  }
+  window.budgetHubHtml = function () {
+    return `<nav class="bh" aria-label="Budget">${hubTiles().map(t => `<button class="bh-tile ${t.text ? 'text' : ''}" onclick="setBudgetTab('${t.id}')">
+        <span class="bh-top"><span class="bh-ic" aria-hidden="true">${ic(t.icon, 15)}</span><span class="bh-l">${t.label}</span>${t.dot ? '<i class="bh-dot" aria-label="needs you"></i>' : ''}<span class="bh-go" aria-hidden="true">${ic('chevronRight', 14)}</span></span>
+        <b class="bh-v ${t.tone || ''}">${t.value}</b>
+        <small class="bh-s">${t.sub}</small>
+      </button>`).join('')}</nav>`;
+  };
+  /* The top of a view opened from a tile: back to Budget, its title, and its neighbours. */
+  window.budgetViewHeadHtml = function (group) {
+    const id = ui.budgetTab;
+    return `<div class="bh-head">
+      <button class="bh-back" onclick="setBudgetTab('transactions')">${ic('chevronLeft', 16)}<span>Budget</span></button>
+      <h2 class="bh-title">${escHtml(budgetViewTitle(id))}</h2>
+      ${group && group.tabs.length > 1 ? `<div class="seg-row budget-subtabs" style="margin:0;">${group.tabs.map(t => `<button class="seg ${id === t.id ? 'on' : ''}" onclick="setBudgetTab('${t.id}')">${t.label}</button>`).join('')}</div>` : ''}
+    </div>`;
   };
   /* Your cards, one tap from Budget (they left the top of the page on 5 Dec 2026; still on Accounts). */
   window.openCardsSheet = function () { ui.modal = { type: 'cardsSheet' }; render(); };
@@ -542,6 +602,9 @@ if (typeof module !== 'undefined' && module.exports) {
         const target = trayAt(point(evt.originalEvent) || d.xy) || d.over;
         d.tray.remove();
         if (target) txSetCategory(d.id, target.dataset.cat);
+        // SortableJS swallows the next click after a touch drag (meant for the dragged row); the row
+        // was dropped on the tray, which is gone, so it would eat your next tap (Undo). Spend it here.
+        setTimeout(() => { const dummy = document.createElement('i'); dummy.hidden = true; document.body.appendChild(dummy); dummy.click(); dummy.remove(); }, 0);
       },
     });
   }

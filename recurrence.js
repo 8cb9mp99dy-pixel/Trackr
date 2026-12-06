@@ -8,6 +8,9 @@
  *   from: 'YYYY-MM-DD'   the first date; every 2 weeks, every 3 months… count from it
  *   days: [0-6]          twice a week only: the two weekdays, 0 = Sunday
  *   lastDate: 'YYYY-MM-DD'  the newest date already handled
+ * and, for any rhythm, an end (6 Dec 2026, "les récurrences doivent avoir une fin"):
+ *   until: 'YYYY-MM-DD'  the last day it can come (no date after it); none = it never ends
+ *   times: n             when the end was asked as "after n times" (until is then its nth date)
  * A series without `every` repeats every month, so old documents need nothing. */
 const RECUR_RHYTHMS = [
   { id: 'day', label: 'Every day', chip: 'Daily', perYear: 365 },
@@ -43,7 +46,8 @@ const recurYm = i => `${Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0'
 /* Every date of the series between from and to, both included, oldest first. */
 function recurDates(st, from, to) {
   const every = recurOf(st).id, out = [];
-  const a = recurToN(st.from && st.from > from ? st.from : from), b = Math.min(recurToN(to), a + RECUR_MAX_DAYS);
+  const a = recurToN(st.from && st.from > from ? st.from : from), b = Math.min(recurToN(to), a + RECUR_MAX_DAYS, st.until ? recurToN(st.until) : Infinity);
+  if (b < a) return out;
   if (['month', 'quarter', 'year'].includes(every)) {
     const step = { month: 1, quarter: 3, year: 12 }[every], start = recurMonthIndex(st.from || from);
     for (let i = recurMonthIndex(recurToYmd(a)); i <= recurMonthIndex(recurToYmd(b)); i++) {
@@ -114,8 +118,34 @@ function recurPattern(st, start) {
   const first = recurMonthIndex(start), step = { month: 1, quarter: 3, year: 12 }[recurOf(s).id];
   return { kind: 'months', cells: Array.from({ length: 12 }, (_, i) => ({ label: RECUR_MONTH_NAMES[(first + i) % 12][0], on: i % step === 0 })) };
 }
+/* The nth date of the series counting `first` as the first one (it is the day you add it), or ''. */
+function recurNthDate(st, first, n) {
+  n = Math.floor(+n || 0);
+  if (n < 1 || !first) return '';
+  if (n === 1) return first;
+  const s = Object.assign({}, st, { until: undefined });
+  let seen = 1, from = recurAddDays(first, 1);
+  for (let k = 0; k < 40; k++) {
+    const to = recurAddDays(from, RECUR_MAX_DAYS - 1), list = recurDates(s, from, to);
+    if (seen + list.length >= n) return list[n - seen - 1];
+    seen += list.length; from = recurAddDays(to, 1);
+  }
+  return '';
+}
+/* Has it ended? (its last day is behind `today` and nothing is left after the newest one handled) */
+const recurEnded = (st, today) => !!(st && st.until && st.until < today);
+/* "until 14 Mar 2027", "12 times, the last on 14 Mar 2027", '' when it never ends. */
+function recurEndLabel(st) {
+  if (!st || !st.until) return '';
+  const d = `${+st.until.slice(8, 10)} ${RECUR_MONTH_NAMES[+st.until.slice(5, 7) - 1].slice(0, 3)} ${st.until.slice(0, 4)}`;
+  return st.times ? `${st.times} times, the last on ${d}` : `until ${d}`;
+}
 /* The calendar rule for reminders; '' when a reminder would just be noise (every single day). */
 function recurIcsRule(st) {
+  const rule = recurIcsBase(st);
+  return rule && st.until ? `${rule};UNTIL=${st.until.replace(/-/g, '')}` : rule;
+}
+function recurIcsBase(st) {
   const r = recurOf(st), day = +st.day || 1;
   const codes = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
   if (r.id === 'day' || r.id === 'weekdays') return '';
@@ -127,5 +157,5 @@ function recurIcsRule(st) {
   return day <= 28 ? `FREQ=MONTHLY;BYMONTHDAY=${day}` : `FREQ=MONTHLY;BYMONTHDAY=${Array.from({ length: day - 27 }, (_, i) => 28 + i).join(',')};BYSETPOS=-1`;
 }
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { RECUR_RHYTHMS, recurOf, recurIsShort, recurPerMonth, recurDates, recurLast, recurNext, recurSameSlot, recurDefaultDays, recurSet, recurLabel, recurPattern, recurIcsRule, recurAddDays, recurMonthEnd };
+  module.exports = { RECUR_RHYTHMS, recurOf, recurIsShort, recurPerMonth, recurDates, recurLast, recurNext, recurSameSlot, recurDefaultDays, recurSet, recurLabel, recurPattern, recurIcsRule, recurAddDays, recurMonthEnd, recurNthDate, recurEnded, recurEndLabel };
 }

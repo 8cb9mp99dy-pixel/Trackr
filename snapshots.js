@@ -326,6 +326,42 @@ if (typeof module !== 'undefined' && module.exports) {
     if (coins.length && typeof fetchCryptoPrices === 'function') fetchCryptoPrices(true, coins).then(() => renderWhenIdle()).catch(() => {});
   };
 
+  /* ---- Other imports, kept like a screenshot so they can be undone (6 Dec 2026) ----
+     snapCapture(name): what Trackr holds at that place now; snapRecordImport(name, before, info)
+     after the import writes one update in data.positionSnapshots with every line that moved. */
+  const placeByName = name => investAccounts().find(a => a.kind === 'broker' && sameName(a.name, name)) || investAccounts().find(a => sameName(a.name, name)) || null;
+  const noneState = key => key.startsWith('a:') ? { mode: 'entry', none: true, qty: 0, avg: 0, ccy: (assetById(key.slice(2)) || {}).priceCurrency || 'EUR', asOf: '' } : { mode: 'snap', none: true, qty: 0, avg: 0, ccy: 'EUR', asOf: '' };
+  const stQty = st => !st || st.none ? 0 : st.mode === 'lots' ? (st.lots || []).reduce((s, l) => s + (+l.quantity || 0), 0) : +st.qty || 0;
+  window.snapCapture = function (name) {
+    const acc = placeByName(name), out = {};
+    if (acc) investHoldings(acc).forEach(h => { const st = stateOf(acc, h.key); if (st) out[h.key] = st; });
+    return out;
+  };
+  window.snapRecordImport = function (name, before, info) {
+    const acc = placeByName(name);
+    if (!acc) return null;
+    const hold = investHoldings(acc), byKey = {};
+    hold.forEach(h => { byKey[h.key] = h; });
+    const changes = [];
+    new Set(Object.keys(before || {}).concat(Object.keys(byKey))).forEach(key => {
+      const after = stateOf(acc, key);
+      if (!after) return;
+      const was = (before || {})[key] || noneState(key);
+      if (sameState(was, after)) return;
+      const h = byKey[key], q0 = stQty(was), q1 = stQty(after);
+      const kind = q0 <= SNAP_QTY_TOL && q1 > SNAP_QTY_TOL ? 'new' : q1 <= SNAP_QTY_TOL ? 'remove' : 'update';
+      const a = key.startsWith('a:') ? assetById(key.slice(2)) : cryptoAssetBySymbol(key.slice(2));
+      changes.push({ key, ticker: (h && h.ticker) || (a && (a.ticker || a.symbol)) || '', name: (h && h.name) || (a && a.name) || '', kind, before: was, after, qty: q1, avg: after.avg || 0, ccy: after.ccy || 'EUR' });
+    });
+    if (!changes.length) return null;
+    if (!Array.isArray(data.positionSnapshots)) data.positionSnapshots = [];
+    const positions = hold.map(h => { const st = stateOf(acc, h.key) || {}; return { key: h.key, ticker: h.ticker || '', name: h.name || '', qty: stQty(st), avg: st.avg || 0, ccy: st.ccy || 'EUR' }; });
+    const made = ((info && info.made) || []).filter(k => changes.some(c => c.key === k));
+    const rec = { id: uid('psnap'), accountKey: acc.kind + ':' + acc.id, account: acc.name, date: todayYmd(), at: new Date().toISOString(), source: (info && info.source) || 'Import', positions, changes, made };
+    data.positionSnapshots.push(rec);
+    return rec;
+  };
+
   /* ---- Broker page → History: every update, with its date ---- */
   const historyOf = acc => (data.positionSnapshots || []).filter(s => s.accountKey === acc.kind + ':' + acc.id).slice().sort((a, b) => (a.at < b.at ? 1 : -1));
   const sameState = (a, b) => JSON.stringify(a) === JSON.stringify(b);
