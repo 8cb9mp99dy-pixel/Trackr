@@ -113,4 +113,4 @@ SCREENS=after npx playwright test screens   # screenshots of every page, desktop
 node tools/dev/shot.js out.png --js "goPage('analysis')"   # one screenshot
 ```
 
-The e2e tests block every request outside 127.0.0.1, so prices and Supabase are never reached. They also fix the clock at 18 Oct 2026, the fixture's day.
+The e2e tests block every request outside 127.0.0.1, so prices and Supabase are never reached. They also fix the clock at 18 Oct 2026, the fixture's day. Every test (unit and e2e, browser and Node) runs in Europe/Amsterdam time on any machine (`tests/tz.js`, `timezoneId` in `playwright.config.js`), so a local time in a test is the same instant on the Mac, in CI and in a UTC cloud container.
