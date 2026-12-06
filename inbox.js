@@ -1317,12 +1317,14 @@ if (typeof module !== 'undefined' && module.exports) {
   };
   const findItem = id => state.items.find(x => x.id === id);
   const isDone = id => !!state.done[id] || !findItem(id);
-  /* Undo puts them back to review, as copies on this device: the server may already have them closed. */
+  /* Undo puts them back to review, as copies on this device: the server may already have them closed.
+   * A copy keeps when its item arrived: that is its batch, and a later one would make it look like
+   * the same statement sent again (inboxRepeats), so a new item came back as "Already in Trackr". */
   const putBack = list => {
-    const copies = list.map(x => ({ channel: x.channel, item: Object.assign({}, x.item, state.edits[x.id]), source: x.source }));
+    const copies = list.map(x => ({ channel: x.channel, item: Object.assign({}, x.item, state.edits[x.id]), source: x.source, created_at: x.created_at }));
     return () => {
       const t = new Date().toISOString();
-      copies.forEach(c => state.items.push(Object.assign(c, { id: uid('local'), created_at: t, local: true })));
+      copies.forEach(c => state.items.push(Object.assign(c, { id: uid('local'), created_at: c.created_at || t, local: true })));
       saveState();
     };
   };
