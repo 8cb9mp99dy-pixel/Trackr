@@ -1,5 +1,6 @@
 // Dev-only: end-to-end tests on the invented fixture (tests/fixtures/demo-data.json).
 // Locally they use the installed Google Chrome; in CI, Playwright's own Chromium.
+require('./tests/tz'); // Node side: the test files' local times are Amsterdam's
 const { defineConfig } = require('@playwright/test');
 module.exports = defineConfig({
   testDir: 'tests/e2e',
@@ -11,6 +12,7 @@ module.exports = defineConfig({
     baseURL: 'http://127.0.0.1:8080',
     channel: process.env.CI ? undefined : 'chrome',
     serviceWorkers: 'block',
+    timezoneId: 'Europe/Amsterdam', // the browser side, same as tests/tz.js
     trace: 'retain-on-failure',
   },
   webServer: { command: 'node tools/dev/serve.js 8080', url: 'http://127.0.0.1:8080/', reuseExistingServer: true, timeout: 20000 },
