@@ -141,7 +141,7 @@ setInterval(safetyDailyCopy, 60 * 60 * 1000);
 
 async function restoreFromJson(json, label) {
   let parsed;
-  try { parsed = JSON.parse(json); } catch (e) { alert("This copy can't be read."); return; }
+  try { parsed = typeof safeJsonParse === 'function' ? safeJsonParse(json) : JSON.parse(json); } catch (e) { alert("This copy can't be read."); return; }
   const s = safetySummary(parsed);
   if (!confirm(`Restore ${label}?\n\n${s.accounts} accounts · ${s.transactions} transactions · ${s.assets} investments\n\nEverything you have now is replaced (on all your devices once it syncs). You can undo it right after.`)) return;
   await safetyPut({ key: 'before:' + Date.now(), kind: 'before-restore', day: todayYmd(), savedAt: new Date().toISOString(), summary: safetySummary(data), json: JSON.stringify(data), label: 'Just before a restore' });

@@ -9,6 +9,8 @@ test('indicators sit under the active page and tab, and glide to the next one', 
   await page.evaluate(() => goPage('budget'));
   if (info.project.name === 'desktop') { // every page is in the side bar: the page's own tabs have the line
     await expect(page.locator('.nav-tree .fx-ind.on')).toHaveCount(1);
+    // Budget has a dashboard of tiles, no tab row (6 Dec 2026): Investments still has one.
+    await page.evaluate(() => goPage('investments'));
     await expect(page.locator('.tab-row .fx-ind.on')).toHaveCount(1);
     expect(errors).toEqual([]);
     return;

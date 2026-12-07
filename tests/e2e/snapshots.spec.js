@@ -174,3 +174,37 @@ test('Recent imports: a wrong screenshot from days ago is undone from Inbox, and
   await expect.poll(() => page.evaluate(() => data.assets.some(a => a.ticker === 'DBAD'))).toBe(true);
   expect(errors).toEqual([]);
 });
+
+test('Undo anyway: an update changed since still goes, every line back as before, chart spike out (7 Dec 2026)', async ({ page }) => {
+  const { errors, sb } = await setUp(page);
+  const pre = await page.evaluate(() => ({ nw: netWorthTotal(), pv: portfolioValue(), q: (data.assetEntries.find(x => x.id === 'en_1') || {}).quantity }));
+  // Positions sent by mistake: a new ETF worth €20,000.
+  sb.items.push(item(31, 'oops', 'Sample Broker', { ticker: 'DOOPS', isin: 'IE0000000031', asset: 'Demo Oops ETF', asset_type: 'ETF', quantity: 400, avg_price: 50, currency: 'EUR' }));
+  await page.evaluate(() => inboxRefresh(true));
+  await page.evaluate(() => openInbox());
+  await page.evaluate(() => { for (let i = 0; i < 50; i++) { const el = document.querySelector('.snap-card .snap-line.remove input:checked'); if (!el) break; el.checked = false; el.dispatchEvent(new Event('change')); } });
+  await page.locator('.snap-card').getByRole('button', { name: 'Update positions' }).click();
+  await expect.poll(() => page.evaluate(() => portfolioValue())).toBeGreaterThan(pre.pv + 19000);
+  // Applied two days ago; since then the new line was changed by hand.
+  await page.evaluate(pre => {
+    const s = data.positionSnapshots[data.positionSnapshots.length - 1];
+    s.at = '2026-10-16T10:00:00.000Z';
+    const today = data.history[data.history.length - 1], copy = d => Object.assign(JSON.parse(JSON.stringify(today)), { date: d });
+    data.history = data.history.filter(h => h.date < '2026-10-15').concat([{ date: '2026-10-15', netWorth: pre.nw, portfolioValue: pre.pv }, copy('2026-10-16'), copy('2026-10-17'), today]);
+    const a = data.assets.find(x => x.ticker === 'DOOPS'), e = data.assetEntries.find(x => x.assetId === a.id);
+    e.quantity = 410;
+    save(); render();
+  }, pre);
+  await page.evaluate(() => { ui.ibImportsOpen = true; render(); });
+  const imp = page.locator('.ib-imports .ib-imp', { hasText: 'Positions · Sample Broker' });
+  await expect(imp).toContainText('Changed since');
+  await imp.getByRole('button', { name: 'Undo anyway' }).click();
+  await expect.poll(() => page.evaluate(() => data.assets.some(a => a.ticker === 'DOOPS'))).toBe(false);
+  expect(await page.evaluate(() => (data.assetEntries.find(x => x.id === 'en_1') || {}).quantity)).toBe(pre.q);
+  const h = await page.evaluate(() => data.history.filter(x => x.date >= '2026-10-16').map(x => Math.round(x.netWorth)));
+  const nw = Math.round(pre.nw);
+  h.forEach(v => expect(Math.abs(v - nw)).toBeLessThan(2));
+  // A rounding or a date moved on is not a change: Undo stays plain.
+  expect(await page.evaluate(() => snapCanUndo({ accountKey: 'x:none', changes: [] }))).toBe(false);
+  expect(errors).toEqual([]);
+});

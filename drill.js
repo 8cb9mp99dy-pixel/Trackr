@@ -54,6 +54,8 @@ if (typeof module !== 'undefined' && module.exports) {
     bulkOpen();
   };
 
+  /* Any list of transactions by id (Recent imports' "See", 6 Dec 2026). */
+  window.drillList = function (title, ids, sub) { show(title, (ids || []).map(id => all().find(t => t.id === id)).filter(Boolean), { sub: sub || '' }); };
   /* Budget → Transactions: the four figures of the month. */
   window.drillMonth = function (kind) {
     const m = ui.budgetMonth, txs = monthTransactions(m), inc = monthIncome(m), out = monthExpenses(m), sub = month();

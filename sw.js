@@ -5,7 +5,8 @@
    in the background, store it for next time, and tell the open app when something changed so
    it can offer to reload. Only this site's own files are handled; Supabase, prices and fonts
    always go straight to the network. */
-const CACHE = 'trackr-app-v123';
+const CACHE_PREFIX = 'trackr-app-';
+const CACHE = 'trackr-app-v130';
 const SHELL = [
   './', './index.html', './styles.css', './futuristic.css', './features.css', './recurrence.js', './app.js', './balances.js', './appearance.js', './excel-import.js', './rules.js', './budget-import.js', './notify.js', './loan.js', './wallet.js', './interest.js', './split-donut.js', './allocation.js', './nav.js', './topbar.js', './overview.js', './portfolio-chart.js', './overview-hero.js', './news.js', './wealth.js', './debts.js', './planner.js', './nwmoves.js', './things.js', './merchants.js', './photos.js', './images.js', './receipts.js', './goals.js', './cards.js', './pockets-close.js', './pockets.js', './budget-live.js', './goals-visual.js', './spend.js', './monthclose.js', './cashflow.js', './forecast.js', './analysis.js', './returns.js', './xray.js', './box3.js', './invest.js', './staking.js', './report.js', './motion.js', './fx.js', './backup-excel.js', './ticker.js', './watchlist.js', './emergency.js', './palette.js', './insights.js', './yearreview.js', './quickadd.js', './xlsx-charts.js', './ai-export.js', './snap.js', './applepay.js', './inbox.js', './snapshots.js', './bulk.js', './drill.js', './safety.js',
   './assets/logos/logos.js', './assets/vendor/xlsx.full.min.js', './assets/vendor/jspdf.umd.min.js', './assets/vendor/html2canvas.min.js', './assets/vendor/sortable.min.js', './manifest.webmanifest',
@@ -16,7 +17,8 @@ self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(u => c.add(u).catch(() => null)))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', event => {
-  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  // Only Trackr's own old copies: this origin (github.io) also serves other apps with their own caches.
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith(CACHE_PREFIX) && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 const changed = (a, b) => {

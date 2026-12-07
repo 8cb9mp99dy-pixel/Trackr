@@ -757,8 +757,10 @@ function biSetDateOrder(order) {
 function budgetImportTab() {
   const st = ui.budgetImport;
   if (st && st.step === 'preview') return biPreviewHtml(st);
-  if (st && st.step === 'done') return biDoneHtml(st);
-  return biStartHtml(st && st.error);
+  const recent = typeof recentImportsHtml === 'function' ? recentImportsHtml({ open: true, empty: true }) : '';
+  if (st && st.step === 'done') return biDoneHtml(st) + recent;
+  // Undoing an import comes first (6 Dec 2026: "pouvoir supprimer les derniers imports").
+  return recent + biStartHtml(st && st.error);
 }
 function biStartHtml(error) {
   return `
@@ -1209,6 +1211,8 @@ async function biApply() {
     imported.slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0).forEach(attachToRecurringSeries);
     runRecurring();
   }
+  // Logged, so this file can be undone later (Budget → Imports, Inbox → Recent imports).
+  if (typeof importLogTx === 'function') importLogTx(imported.map(t => t.id), 'File' + (st.fileName ? ' · ' + st.fileName : ''));
   await save();
   const dates = sel.map(r => r.date).sort();
   ui.budgetImport = { step: 'done', count: sel.length, transfers: imported.filter(t => t.type === 'transfer').length, from: dates[0], to: dates[dates.length - 1], created, replaced, balances: balanceRows, fileName: st.fileName };
@@ -1231,6 +1235,7 @@ function biDoneHtml(st) {
         <button class="btn primary" onclick="biViewImported()">View transactions</button>
         <button class="btn" onclick="biCancel()">Import another file</button>
       </div>
+      <div class="dim" style="font-size:12.5px;margin-top:14px;line-height:1.5;">Something wrong? Undo it under Recent imports below, now or later.</div>
     </div>`;
 }
 function biViewImported() {

@@ -1,9 +1,10 @@
 {
+  "id": "/Trackr/",
   "name": "Trackr",
   "short_name": "Trackr",
   "description": "Personal wealth manager: accounts, budget and investments",
-  "start_url": "./",
-  "scope": "./",
+  "start_url": "/Trackr/",
+  "scope": "/Trackr/",
   "display": "standalone",
   "background_color": "#000000",
   "theme_color": "#0A0A14",

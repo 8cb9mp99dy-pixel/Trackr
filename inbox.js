@@ -1317,12 +1317,14 @@ if (typeof module !== 'undefined' && module.exports) {
   };
   const findItem = id => state.items.find(x => x.id === id);
   const isDone = id => !!state.done[id] || !findItem(id);
-  /* Undo puts them back to review, as copies on this device: the server may already have them closed. */
+  /* Undo puts them back to review, as copies on this device: the server may already have them closed.
+   * A copy keeps when its item arrived: that is its batch, and a later one would make it look like
+   * the same statement sent again (inboxRepeats), so a new item came back as "Already in Trackr". */
   const putBack = list => {
-    const copies = list.map(x => ({ channel: x.channel, item: Object.assign({}, x.item, state.edits[x.id]), source: x.source }));
+    const copies = list.map(x => ({ channel: x.channel, item: Object.assign({}, x.item, state.edits[x.id]), source: x.source, created_at: x.created_at }));
     return () => {
       const t = new Date().toISOString();
-      copies.forEach(c => state.items.push(Object.assign(c, { id: uid('local'), created_at: t, local: true })));
+      copies.forEach(c => state.items.push(Object.assign(c, { id: uid('local'), created_at: c.created_at || t, local: true })));
       saveState();
     };
   };
@@ -1369,45 +1371,77 @@ if (typeof module !== 'undefined' && module.exports) {
     const cut = new Date(Date.now() - 90 * 86400000).toISOString();
     data.inboxImports = data.inboxImports.filter(x => x && x.at >= cut).concat([{ id: uid('imp'), at: new Date().toISOString(), txIds, count: txIds.length, source: srcs.join(', ') }]);
   }
-  const importTxs = r => (data.budgetTransactions || []).filter(t => (r.txIds || []).includes(t.id));
-  /* Newest first: budget imports that still have transactions, and position updates. */
+  const importTxs = r => { const ids = new Set(r.txIds || []); return (data.budgetTransactions || []).filter(t => ids.has(t.id)); };
+  /* Any other import into Budget (a bank file, 6 Dec 2026) is logged the same way. */
+  window.importLogTx = function (txIds, source) {
+    const ids = (txIds || []).filter(Boolean);
+    if (!ids.length) return null;
+    if (!Array.isArray(data.inboxImports)) data.inboxImports = [];
+    const cut = new Date(Date.now() - 90 * 86400000).toISOString();
+    const r = { id: uid('imp'), at: new Date().toISOString(), txIds: ids, count: ids.length, source: source || '' };
+    data.inboxImports = data.inboxImports.filter(x => x && x.at >= cut).concat([r]);
+    return r;
+  };
+  /* Older imports that weren't logged (before 4 Dec 2026 for Inbox, 6 Dec for files): transactions
+     saved in one go share their stamp (t.updatedAt, balances from transactions). Pure. A group is
+     3 or more, not already in a logged import, and never more than half of everything (the switch
+     to balances from transactions stamps a lot at once: that is not an import). */
+  window.importBatches = function (txs, logged, since) {
+    const all = txs || [], seen = new Set(), by = {};
+    (logged || []).forEach(r => (r.txIds || []).forEach(id => seen.add(id)));
+    all.forEach(t => { if (t && t.updatedAt && t.updatedAt >= since && !seen.has(t.id)) (by[t.updatedAt] = by[t.updatedAt] || []).push(t); });
+    return Object.keys(by).filter(k => by[k].length >= 3 && by[k].length <= Math.max(3, all.length / 2))
+      .map(k => ({ at: k, txs: by[k] })).sort((a, b) => (a.at < b.at ? 1 : -1));
+  };
+  /* Newest first: budget imports that still have transactions, older batches, and position updates. */
   window.recentImports = function () {
     const cut = new Date(Date.now() - 90 * 86400000).toISOString();
     const budget = (data.inboxImports || []).filter(r => r && r.at >= cut && importTxs(r).length).map(r => ({ kind: 'budget', id: r.id, at: r.at, r }));
+    const batch = (typeof balancesFromTx === 'function' && balancesFromTx() ? importBatches(data.budgetTransactions, data.inboxImports, cut) : [])
+      .map(b => ({ kind: 'batch', id: 'batch:' + b.at, at: b.at, r: { id: 'batch:' + b.at, at: b.at, txIds: b.txs.map(t => t.id), count: b.txs.length, source: 'Saved together, not logged', batch: true } }));
     const pos = (data.positionSnapshots || []).filter(s => s && (s.at || '') >= cut && s.changes.some(c => c.kind !== 'date')).map(s => ({ kind: 'positions', id: s.id, at: s.at || s.date, s }));
-    return budget.concat(pos).sort((a, b) => (a.at < b.at ? 1 : -1));
+    return budget.concat(batch, pos).sort((a, b) => (a.at < b.at ? 1 : -1));
   };
   const whenText = at => { const d = new Date(at); return isNaN(d) ? '' : `${shortDay(dateToYmd(d))}, ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`; };
-  window.recentImportsHtml = function () {
+  window.recentImportsHtml = function (opts) {
     const list = recentImports();
-    if (!list.length) return '';
+    if (!list.length) return opts && opts.empty ? `<div class="card ib-imports"><span class="eyebrow">Recent imports</span><div class="dim" style="margin-top:6px;">Nothing imported in the last 90 days.</div></div>` : '';
     const shown = ui.ibImportsAll ? list : list.slice(0, 5);
     const row = x => {
-      if (x.kind === 'budget') {
+      if (x.kind === 'budget' || x.kind === 'batch') {
         const txs = importTxs(x.r), net = txs.reduce((a, t) => a + (t.type === 'income' ? 1 : t.type === 'expense' ? -1 : 0) * txEUR(t), 0);
-        return `<div class="ib-imp"><span class="add-ic">${ic('receipt', 15)}</span><span class="ib-imp-what"><b>Budget · ${txs.length} transaction${txs.length === 1 ? '' : 's'}</b><span class="dim">${escHtml([whenText(x.at), x.r.source].filter(Boolean).join(' · '))}${txs.length < x.r.count ? ` · ${x.r.count - txs.length} already deleted` : ''}</span></span>
+        const dates = txs.map(t => t.date).sort(), span = dates.length ? (dates[0] === dates[dates.length - 1] ? shortDay(dates[0]) : `${shortDay(dates[0])} – ${shortDay(dates[dates.length - 1])}`) : '';
+        return `<div class="ib-imp ${x.kind === 'batch' ? 'batch' : ''}"><span class="add-ic">${ic(x.kind === 'batch' ? 'list' : 'receipt', 15)}</span><span class="ib-imp-what"><b>Budget · ${txs.length} transaction${txs.length === 1 ? '' : 's'}</b><span class="dim">${escHtml([whenText(x.at), x.r.source, span ? 'dated ' + span : ''].filter(Boolean).join(' · '))}${txs.length < x.r.count ? ` · ${x.r.count - txs.length} already deleted` : ''}</span></span>
           ${net ? `<span class="num ${net > 0 ? 'positive' : 'negative'}">${net > 0 ? '+' : '-'}${fmtMoney(Math.abs(net))}</span>` : '<span></span>'}
-          <button class="btn small" onclick="inboxUndoImport('${x.id}')">Undo</button></div>`;
+          <span class="ib-imp-acts"><button class="btn small ghost" onclick="importSee('${escHtml(x.id)}')">See</button><button class="btn small" onclick="inboxUndoImport('${escHtml(x.id)}')">${x.kind === 'batch' ? 'Delete' : 'Undo'}</button></span></div>`;
       }
       const s = x.s, k = s.changes.reduce((m, c) => { m[c.kind] = (m[c.kind] || 0) + 1; return m; }, {}), can = typeof snapCanUndo === 'function' && snapCanUndo(s);
       return `<div class="ib-imp"><span class="add-ic">${ic('trend', 15)}</span><span class="ib-imp-what"><b>Positions · ${escHtml(s.account || '')}</b><span class="dim">${escHtml([whenText(x.at), [k.new ? `${k.new} new` : '', k.update ? `${k.update} changed` : '', k.remove ? `${k.remove} removed` : ''].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</span></span><span></span>
-        ${can ? `<button class="btn small" onclick="snapUndoUpdate('${escHtml(s.id)}')">Undo</button>` : '<span class="dim" style="font-size:12px;">Changed since</span>'}</div>`;
+        <span class="ib-imp-acts">${can ? '' : '<span class="dim" style="font-size:12px;">Changed since</span>'}<button class="btn small" ${can ? '' : 'title="Changed since: every line goes back as it was before"'} onclick="${can ? 'snapUndoUpdate' : 'snapUndoAnyway'}('${escHtml(s.id)}')">${can ? 'Undo' : 'Undo anyway'}</button></span></div>`;
     };
-    return `<details class="card ib-imports" ${ui.ibImportsOpen ? 'open' : ''} ontoggle="ui.ibImportsOpen=this.open">
+    const open = ui.ibImportsOpen != null ? ui.ibImportsOpen : !!(opts && opts.open);
+    return `<details class="card ib-imports" ${open ? 'open' : ''} ontoggle="ui.ibImportsOpen=this.open">
       <summary><span class="eyebrow">Recent imports</span> <span class="dim" style="font-size:13px;">${list.length} · undo one that went wrong</span></summary>
+      <div class="dim ib-imp-help">Undo takes out what that import added (or puts the positions back as they were). It asks first, and you have 10 seconds to change your mind. "See" shows what's in it.</div>
       <div class="ib-imp-list">${shown.map(row).join('')}</div>
       ${list.length > shown.length ? `<button class="btn small" style="margin-top:8px;" onclick="ui.ibImportsAll=true;render()">Show all ${list.length}</button>` : ''}
     </details>`;
   };
   /* Takes out the transactions of one import that are still there (balances follow, 10 s of Undo). */
+  const importById = id => { const x = recentImports().find(y => y.id === id); return x && x.r ? x.r : (data.inboxImports || []).find(y => y.id === id); };
+  window.importSee = function (id) {
+    const r = importById(id);
+    if (r) drillList(r.batch ? 'Saved together' : 'Imported', importTxs(r).map(t => t.id), [whenText(r.at), r.source].filter(Boolean).join(' · '));
+  };
   window.inboxUndoImport = function (id, opts) {
-    const r = (data.inboxImports || []).find(x => x.id === id), txs = r ? importTxs(r) : [];
+    const r = importById(id), txs = r ? importTxs(r) : [];
     if (!txs.length) return false;
-    if (!(opts && opts.asked) && !confirm(`Undo this import?\n\nIts ${txs.length} transaction${txs.length === 1 ? '' : 's'} still in Budget ${txs.length === 1 ? 'is' : 'are'} deleted and the balances follow.\n\nYou can undo this for 10 seconds.`)) return false;
+    const warn = r.batch ? `These ${txs.length} transactions were saved at the same moment, so they are probably one import. Tap "See" first to check them: a change made to many at once also saves them together.\n\n` : '';
+    if (!(opts && opts.asked) && !confirm(`${r.batch ? 'Delete these transactions?' : 'Undo this import?'}\n\n${warn}${r.batch ? 'They are' : `Its ${txs.length} transaction${txs.length === 1 ? '' : 's'} still in Budget ${txs.length === 1 ? 'is' : 'are'}`} deleted and the balances follow.\n\nYou can undo this for 10 seconds.`)) return false;
     const before = JSON.stringify(data), ids = new Set(txs.map(t => t.id));
     txs.forEach(t => applyTxToAccountBalance(t, -1));
     data.budgetTransactions = data.budgetTransactions.filter(t => !ids.has(t.id));
-    data.inboxImports = data.inboxImports.filter(x => x !== r);
+    data.inboxImports = (data.inboxImports || []).filter(x => x.id !== r.id);
     save(); render();
     offerUndo(`Import undone: ${txs.length} transaction${txs.length === 1 ? '' : 's'} deleted`, before);
     return true;

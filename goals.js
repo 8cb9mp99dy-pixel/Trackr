@@ -278,7 +278,7 @@ window.__modalRenderers.goalView = function (p) {
           </div>
         </div>
         ${details.length ? `<div class="gv-details">${details.map(([k, v]) => `<div>${k ? `<span>${escHtml(k)}</span>` : ''}<b>${escHtml(v)}</b></div>`).join('')}</div>` : ''}
-        ${g.link ? `<a class="btn small" href="${escHtml(g.link)}" target="_blank" rel="noopener noreferrer" style="align-self:flex-start;">${ic('share', 14)} Open the link</a>` : ''}
+        ${g.link && /^(https?:|mailto:)/i.test(String(g.link).trim()) ? `<a class="btn small" href="${escHtml(String(g.link).trim())}" target="_blank" rel="noopener noreferrer" style="align-self:flex-start;">${ic('share', 14)} Open the link</a>` : ''}
         <div class="gv-where">${ic('wallet', 15)}<span>${pk ? `In the pocket <b>${escHtml(pk.p.name)}</b> of <b>${escHtml(pk.a.name)}</b> — your transfers in Budget update it.` : g.pocket ? 'The pocket of this goal was removed — edit the goal to pick another one.' : `Follows: ${escHtml((g.links || []).map(id => sourceLabel(id) || 'Removed').join(', '))}`}</span></div>
         ${pk ? `<div class="gv-moves"><div class="eyebrow" style="margin-bottom:6px;">Money in and out</div>
           ${moves.slice(0, 6).map(m => `<div class="row-flex"><span>${escHtml(fmtDate(ymdToDate(m.date)))} <span class="dim">${escHtml(m.comment || m.other)}</span></span><b class="${m.amount >= 0 ? 'positive' : ''}">${m.amount >= 0 ? '+' : '−'}${fmtMoney(Math.abs(m.amount))}</b></div>`).join('') || '<div class="dim">No transfers yet.</div>'}

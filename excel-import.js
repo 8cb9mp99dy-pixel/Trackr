@@ -549,6 +549,10 @@ async function applyExcelImport() {
   const now = new Date().toISOString();
   const rate = typeof eurUsd === 'function' ? eurUsd() : (data.settings.eurUsdRate || 1.08);
   const summary = [];
+  // What each place held before, so this file can be undone later (6 Dec 2026: Inbox → Recent
+  // imports, the broker's History, Budget → Imports), like a positions screenshot.
+  const held = {}, assetIds = new Set(data.assets.map(a => a.id)), coinSyms = new Set(data.cryptoAssets.map(c => c.symbol));
+  if (typeof snapCapture === 'function') st.groups.forEach(g => { held[g.brokerName] = snapCapture(g.brokerName); });
   st.groups.forEach(g => {
     let b = piFindBroker(g.brokerName);
     let createdBroker = false;
@@ -619,6 +623,10 @@ async function applyExcelImport() {
     }
     summary.push(s);
   });
+  if (typeof snapRecordImport === 'function') {
+    const made = data.assets.filter(a => !assetIds.has(a.id)).map(a => 'a:' + a.id).concat(data.cryptoAssets.filter(c => !coinSyms.has(c.symbol)).map(c => 'c:' + c.symbol));
+    st.groups.forEach(g => snapRecordImport(g.brokerName, held[g.brokerName] || {}, { source: 'File' + (st.fileName ? ' · ' + st.fileName : ''), made }));
+  }
   await save();
   ui.excelImportState = { step: 'done', summary, fileName: st.fileName };
   render();
@@ -634,7 +642,8 @@ function piDoneHtml(st) {
     <div class="row-flex" style="gap:10px;justify-content:flex-start;">
       <button class="btn primary" onclick="ui.excelImportState=null;goPage('investments');">See my investments</button>
       <button class="btn" onclick="ui.excelImportState=null;render();">Import another file</button>
-    </div>`;
+    </div>
+    <div class="dim" style="font-size:12.5px;margin-top:12px;line-height:1.5;">Wrong figures? Undo this file any time: Money → Inbox → Recent imports, or the broker's page → History → Undo.</div>`;
 }
 
 /* ---------- Page + Settings section ---------- */
