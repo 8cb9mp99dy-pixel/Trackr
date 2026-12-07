@@ -366,8 +366,23 @@ if (typeof module !== 'undefined' && module.exports) {
   const historyOf = acc => (data.positionSnapshots || []).filter(s => s.accountKey === acc.kind + ':' + acc.id).slice().sort((a, b) => (a.at < b.at ? 1 : -1));
   const sameState = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   /* The lines of an update still as it left them (a later update or a hand edit keeps the others). */
-  const stillAsLeft = (acc, s) => s.changes.filter(c => sameState(stateOf(acc, c.key), c.after));
+  /* Same position for an undo: quantity, average and currency (a date that moved on, a rounding,
+     or a field added to a purchase later doesn't count as a change). */
+  const near = (a, b) => Math.abs((+a || 0) - (+b || 0)) <= 1e-6 * Math.max(1, Math.abs(+a || 0), Math.abs(+b || 0));
+  const lotSig = st => JSON.stringify((st.lots || []).map(l => [l.id, +(+l.quantity || 0).toFixed(8), +(+l.amountPaid || 0).toFixed(2)]).sort());
+  const sameHold = (a, b) => {
+    if (!a || !b) return !a && !b;
+    if (a.mode === 'lots' || b.mode === 'lots') return a.mode === b.mode && lotSig(a) === lotSig(b);
+    const qa = a.none ? 0 : +a.qty || 0, qb = b.none ? 0 : +b.qty || 0;
+    if (qa <= SNAP_QTY_TOL && qb <= SNAP_QTY_TOL) return true;
+    return near(qa, qb) && near(a.avg, b.avg) && (a.ccy || 'EUR') === (b.ccy || 'EUR');
+  };
+  const stillAsLeft = (acc, s) => s.changes.filter(c => sameHold(stateOf(acc, c.key), c.after));
   window.snapCanUndo = function (s) { const acc = s && investAccountByKey(s.accountKey); return !!acc && stillAsLeft(acc, s).some(c => c.kind !== 'date'); };
+  /* A line moved since (by hand or by a later update): "Undo anyway" puts every line back as it
+     was before, after saying so (asked for on 7 Dec 2026: a screenshot of the loan's positions
+     sent as normal holdings, changed since, had to go with its chart spike). */
+  window.snapUndoAnyway = function (id) { return snapUndoUpdate(id, { force: true }); };
   window.snapHistoryHtml = function (acc) {
     const list = historyOf(acc);
     if (!list.length) return `<div class="card"><div class="empty-state"><div class="title">No update yet</div><div class="sub">Send a screenshot of what ${escHtml(acc.name)} shows you hold to your Trackr Investments project in Claude. It comes to Inbox, and each update is kept here with its date.</div></div></div>`;
@@ -376,7 +391,7 @@ if (typeof module !== 'undefined' && module.exports) {
       const sum = [`${s.positions.length} position${s.positions.length === 1 ? '' : 's'}`, k.new ? `${k.new} new` : '', k.update ? `${k.update} changed` : '', k.remove ? `${k.remove} removed` : ''].filter(Boolean).join(' · ');
       const moved = s.changes.filter(c => c.kind !== 'date');
       return `<details class="snap-hist" ${i === 0 ? 'open' : ''}>
-        <summary><span><b>${escHtml(shortDay(s.date))}</b> <span class="dim">${escHtml(sum)}</span></span>${snapCanUndo(s) ? `<button class="btn small" onclick="event.preventDefault();snapUndoUpdate('${escHtml(s.id)}')">Undo</button>` : ''}</summary>
+        <summary><span><b>${escHtml(shortDay(s.date))}</b> <span class="dim">${escHtml(sum)}</span></span>${snapCanUndo(s) ? `<button class="btn small" onclick="event.preventDefault();snapUndoUpdate('${escHtml(s.id)}')">Undo</button>` : moved.length ? `<button class="btn small" title="Changed since: every line goes back as it was before" onclick="event.preventDefault();snapUndoAnyway('${escHtml(s.id)}')">Undo anyway</button>` : ''}</summary>
         ${moved.length ? moved.map(c => `<div class="snap-line ${c.kind}"><span class="snap-nm"><b>${escHtml(c.name || c.ticker)}</b><span class="snap-tag">${{ new: 'New', update: 'Changed', remove: 'Removed' }[c.kind]}</span></span>
           <span class="snap-nums num">${c.before && c.before.qty > SNAP_QTY_TOL ? `${posText(c.before.qty, c.before.avg, c.before.ccy)} → ` : ''}<b>${c.kind === 'remove' ? 'none' : posText(c.qty, c.avg, c.ccy)}</b></span></div>`).join('') : '<div class="dim">Nothing changed: the dates moved on.</div>'}
         <div class="snap-sec"><div class="eyebrow">What you held</div>${s.positions.map(p => `<div class="snap-line"><span class="snap-nm">${escHtml(p.name || p.ticker)}</span><span class="snap-nums num">${posText(p.qty, p.avg, p.ccy)}</span></div>`).join('') || '<div class="dim">Nothing</div>'}</div>
@@ -391,15 +406,28 @@ if (typeof module !== 'undefined' && module.exports) {
   window.snapUndoUpdate = function (id, opts) {
     const s = (data.positionSnapshots || []).find(x => x.id === id), acc = s && investAccountByKey(s.accountKey);
     if (!s || !acc) return false;
-    const back = stillAsLeft(acc, s), kept = s.changes.filter(c => c.kind !== 'date' && !back.includes(c));
-    if (!back.some(c => c.kind !== 'date')) { alert(`${acc.name} changed since this update: there is nothing of it left to put back. Change the positions by hand.`); return false; }
-    if (!(opts && opts.asked) && !confirm(`Undo the update of ${acc.name} from ${shortDay(s.date)}?\n\nIts positions go back to what they were before${kept.length ? ` (${kept.length} changed since stay as they are)` : ''}, and the charts are corrected from the day it was added.\n\nYou can undo this for 10 seconds.`)) return false;
-    const before = JSON.stringify(data), now = chartNow();
+    const force = !!(opts && opts.force), left = stillAsLeft(acc, s);
+    const back = force ? s.changes.slice() : left, kept = s.changes.filter(c => c.kind !== 'date' && !back.includes(c));
+    if (!back.some(c => c.kind !== 'date')) {
+      if (opts && opts.asked) return false;
+      return snapUndoUpdate(id, { force: true });
+    }
+    const moved = s.changes.filter(c => c.kind !== 'date' && !left.includes(c)).length;
+    const msg = force
+      ? `Undo the update of ${acc.name} from ${shortDay(s.date)} anyway?\n\n${moved ? `${moved} of its position${moved === 1 ? '' : 's'} changed after it (by hand or by a later update). ` : ''}All ${s.changes.filter(c => c.kind !== 'date').length} go back to what they were before ${shortDay(s.date)}${moved ? ': those later changes are lost' : ''}. Positions it added go away, and the charts are corrected from the day it was added.\n\nYou can undo this for 10 seconds.`
+      : `Undo the update of ${acc.name} from ${shortDay(s.date)}?\n\nIts positions go back to what they were before${kept.length ? ` (${kept.length} changed since stay as they are)` : ''}, and the charts are corrected from the day it was added.\n\nYou can undo this for 10 seconds.`;
+    if (!(opts && opts.asked) && !confirm(msg)) return false;
+    const before = JSON.stringify(data);
+    // The chart loses what the update put in: measured with its lines as it left them (a line
+    // changed by hand since doesn't change how much comes out), then as they were before.
+    back.forEach(c => { if (c.after) setHolding(acc, c.key, c.after); });
+    const now = chartNow();
     back.slice().reverse().forEach(c => setHolding(acc, c.key, c.before));
     // Assets made by that update and held nowhere now go too.
     (s.made || []).forEach(k => {
       const ref = k.slice(2);
-      if (k.startsWith('a:') && !data.assetEntries.some(e => e.assetId === ref)) data.assets = data.assets.filter(a => a.id !== ref);
+      const inLoan = (data.loans || []).some(l => (l.holdings || []).some(h => h.assetId === ref));
+      if (k.startsWith('a:') && !inLoan && !data.assetEntries.some(e => e.assetId === ref)) data.assets = data.assets.filter(a => a.id !== ref);
       if (k.startsWith('c:')) { const c = cryptoAssetBySymbol(ref); if (c && !(c.snapshots || []).length && !lotsFor(ref).length) data.cryptoAssets = data.cryptoAssets.filter(x => x !== c); }
     });
     data.positionSnapshots = data.positionSnapshots.filter(x => x !== s);

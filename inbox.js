@@ -1417,7 +1417,7 @@ if (typeof module !== 'undefined' && module.exports) {
       }
       const s = x.s, k = s.changes.reduce((m, c) => { m[c.kind] = (m[c.kind] || 0) + 1; return m; }, {}), can = typeof snapCanUndo === 'function' && snapCanUndo(s);
       return `<div class="ib-imp"><span class="add-ic">${ic('trend', 15)}</span><span class="ib-imp-what"><b>Positions · ${escHtml(s.account || '')}</b><span class="dim">${escHtml([whenText(x.at), [k.new ? `${k.new} new` : '', k.update ? `${k.update} changed` : '', k.remove ? `${k.remove} removed` : ''].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</span></span><span></span>
-        ${can ? `<button class="btn small" onclick="snapUndoUpdate('${escHtml(s.id)}')">Undo</button>` : '<span class="dim" style="font-size:12px;">Changed since</span>'}</div>`;
+        <span class="ib-imp-acts">${can ? '' : '<span class="dim" style="font-size:12px;">Changed since</span>'}<button class="btn small" ${can ? '' : 'title="Changed since: every line goes back as it was before"'} onclick="${can ? 'snapUndoUpdate' : 'snapUndoAnyway'}('${escHtml(s.id)}')">${can ? 'Undo' : 'Undo anyway'}</button></span></div>`;
     };
     const open = ui.ibImportsOpen != null ? ui.ibImportsOpen : !!(opts && opts.open);
     return `<details class="card ib-imports" ${open ? 'open' : ''} ontoggle="ui.ibImportsOpen=this.open">
