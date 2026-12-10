@@ -183,7 +183,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const row = m => `<${m.id ? `button type="button" onclick="openTxForm('${escHtml(m.id)}')"` : 'div'} class="cw-d-row"><span>${escHtml(shortDay(m.date))} · ${escHtml(m.text)}</span><b class="num">${fmtEurFirst(m, m.amount >= 0 ? '+' : '−')}</b></${m.id ? 'button' : 'div'}>`;
     return `<div class="cw-d-head">
         <div><div class="eyebrow">${escHtml([c.type, c.last4 ? `•••• ${c.last4}` : '', place ? `${place.name} · ${place.sub}` : 'Not linked'].filter(Boolean).join(' · '))}</div></div>
-        <div class="cw-d-actions"><button class="btn small" onclick="openCardForm('${escHtml(c.id)}')">${ic('edit', 14)} Edit</button><button class="btn small ghost" aria-label="Close the details" onclick="cardClose()">✕</button></div>
+        <div class="cw-d-actions">${place && typeof balancesFromTx === 'function' && balancesFromTx() ? `<button class="btn small" onclick="openStatement('${escHtml(c.link)}',{month:todayYmd().slice(0,7)})">${ic('list', 14)} This month</button>` : ''}<button class="btn small" onclick="openCardForm('${escHtml(c.id)}')">${ic('edit', 14)} Edit</button><button class="btn small ghost" aria-label="Close the details" onclick="cardClose()">✕</button></div>
       </div>
       ${place ? `<div class="cw-d-cols">
         <div><div class="tx-label">Recent</div>${moves.length ? moves.map(row).join('') : '<div class="dim">Nothing yet.</div>'}</div>

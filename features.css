@@ -1300,3 +1300,60 @@ button.nwb-row:hover .nwb-l b { text-decoration: underline; text-underline-offse
 @media (prefers-reduced-motion: reduce) { .bh-tile, .bh-tile:active { transition: none; transform: none; } }
 .shops-list .mer-row:first-child { border-top: 0; }
 .shops-bills { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; margin-left: auto; }
+
+/* ============ Month close (monthclose.js, 10 Dec 2026) ============
+   Every balance on the month's last day against the bank, a decision per gap, then the month is
+   locked. The statement shows one month: start, every move with the balance after it, end. */
+.st-head.st-head4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.st-head4 b { font-size: 17px; }
+.st-month { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.st-month b { flex: 1; font-size: 15px; }
+.st-month b:first-child { flex: 1; }
+.st-backbtn { margin-bottom: 10px; }
+.st-row.st-hint { background: var(--fx-fill-2); border-radius: 8px; }
+.mcl-intro { font-size: 13px; line-height: 1.5; margin: 0 0 12px; color: var(--fx-dim); }
+.mcl-intro b { color: var(--fx-ink); }
+.mcl-group { margin-bottom: 14px; }
+.mcl-group > .eyebrow { margin-bottom: 4px; }
+.mcl-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px;  padding: 12px 0; border-top: 1px solid var(--fx-line); align-items: center; }
+.mcl-row.pk { padding-left: 16px; }
+.mcl-row.done { opacity: .78; }
+.mcl-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mcl-name .link-btn { align-self: flex-start; font-size: 12px; }
+.mcl-nums { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: end; }
+.mcl-nums > div { display: flex; flex-direction: column; gap: 2px; }
+.mcl-in { margin: 0; }
+.mcl-in input { width: 100%; }
+.mcl-status { grid-column: 1 / -1; font-size: 13px; }
+.mcl-ok { display: inline-flex; gap: 6px; align-items: center; font-weight: 600; }
+.mcl-gap b { display: block; margin-bottom: 6px; }
+.mcl-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.mcl-extra { margin: 6px 0 4px; }
+.mcl-foot { flex-wrap: wrap; }
+.mcl-sum { display: grid; grid-template-columns: minmax(0, 1fr) auto 96px; gap: 10px; width: 100%; padding: 10px 0; border: 0; border-top: 1px solid var(--fx-line); background: none; color: inherit; font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; align-items: center; }
+.mcl-sum > span:not(:first-child) { text-align: right; }
+.mcl-sum.pk { padding-left: 16px; }
+.mcl-sum-h { cursor: default; border-top: none; font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; }
+.mcl-note { font-size: 13px; line-height: 1.5; margin: 12px 0 0; }
+.mcl-formnote { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; line-height: 1.45; padding: 9px 11px; border: 1px solid var(--fx-line-strong); border-radius: var(--radius-md); margin: 4px 0 10px; }
+.mcv-month { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.mcv-month b { flex: 1; text-align: center; font-size: 16px; }
+.mcv-status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13.5px; padding: 10px 12px; border: 1px solid var(--fx-line); border-radius: var(--radius-md); margin-bottom: 10px; }
+.mcv-status > span { flex: 1; min-width: 180px; }
+.mcv-status.due { border-color: var(--fx-line-strong); }
+.mcv-help { font-size: 12.5px; margin: 0 0 8px; }
+.mcv-group { margin-top: 10px; }
+.mcv-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 18px; gap: 10px; width: 100%; padding: 10px 0; border: 0; border-top: 1px solid var(--fx-line); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; align-items: center; }
+.mcv-row.pk { padding-left: 16px; }
+.mcv-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mcv-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcv-name .dim { font-size: 12px; }
+.mcv-nums { text-align: right; font-size: 13.5px; white-space: nowrap; }
+.mcv-ok { display: inline-flex; opacity: .7; }
+@media (max-width: 560px) {
+  .st-head.st-head4 { grid-template-columns: 1fr 1fr; }
+  .mcl-row { grid-template-columns: 1fr; }
+  .mcv-nums { font-size: 12.5px; }
+  .mcl-sum { grid-template-columns: minmax(0, 1fr) auto; }
+  .mcl-sum > span:last-child { display: none; }
+}

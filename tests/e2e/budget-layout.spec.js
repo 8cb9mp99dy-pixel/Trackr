@@ -7,7 +7,7 @@ test('budget dashboard tiles, views with a way back, and the charts fold', async
   await page.evaluate(() => goPage('budget'));
   // A dashboard instead of the old tab menu (6 Dec 2026).
   await expect(page.locator('.budget-tabs')).toHaveCount(0);
-  await expect(page.locator('.bh .bh-l')).toHaveText(['Totals', 'Recurring', 'Forecast', 'Budgets', 'Where you shop', 'Categories & rules', 'Imports']);
+  await expect(page.locator('.bh .bh-l')).toHaveText(['Totals', 'Recurring', 'Forecast', 'Budgets', 'Where you shop', 'Accounts & close', 'Categories & rules', 'Imports']);
   // One summary line and one row of buttons; the charts are folded away.
   await expect(page.locator('.bt-summary')).toContainText('Invested');
   await expect(page.locator('.bt-charts-body')).toHaveCount(0);

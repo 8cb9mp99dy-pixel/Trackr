@@ -180,6 +180,53 @@ function balStatement(doc, env, ref) {
   return { ref, name: p.name, ccy: p.ccy, kind: p.kind, start, opening: balR2(opening), value: r.values[ref], rows, notCounted,
     corrections: { n: corr.length, in: balR2(corr.filter(x => x.delta > 0).reduce((s, x) => s + x.delta, 0)), out: balR2(corr.filter(x => x.delta < 0).reduce((s, x) => s - x.delta, 0)) } };
 }
+/* Every balance at the end of one day (the month close, 10 Dec 2026): its start plus the moves up
+   to that day. A place that starts later (or has no start yet and starts today) has no value then:
+   null. → { values: { ref: number | null }, places } */
+function balValuesAt(doc, env, date) {
+  const places = balPlaces(doc, env), sum = {};
+  balEffects(doc, env, doc.budgetTransactions || [], places).forEach(e => {
+    const p = places.get(e.ref), from = p.openingDate || env.today;
+    if (e.date >= from && e.date <= date) sum[e.ref] = (sum[e.ref] || 0) + e.delta;
+  });
+  const values = {};
+  places.forEach((p, ref) => {
+    const from = p.opening != null && p.openingDate ? p.openingDate : null;
+    values[ref] = from && from <= date ? balR2(p.opening + (sum[ref] || 0)) : null;
+  });
+  return { values, places };
+}
+/* One place over one month ('YYYY-MM'), like a monthly bank statement: the balance at the start
+   (or its start, if it began that month), every move with the balance after it (oldest first),
+   what came in, what went out, the balance at the end. null if the place didn't exist yet. */
+function balMonth(doc, env, ref, ym) {
+  const st = balStatement(doc, env, ref);
+  if (!st) return null;
+  const first = ym + '-01', [y, m] = ym.split('-').map(Number);
+  const last = `${ym}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
+  if (st.start > last) return null;
+  const asc = st.rows.slice().reverse();
+  const before = asc.filter(x => x.date < first), rows = asc.filter(x => x.date >= first && x.date <= last);
+  const startsHere = st.start >= first;
+  const start = before.length ? before[before.length - 1].after : st.opening;
+  const inn = balR2(rows.filter(x => x.delta > 0).reduce((a, x) => a + x.delta, 0));
+  const out = balR2(rows.filter(x => x.delta < 0).reduce((a, x) => a - x.delta, 0));
+  return { ref, name: st.name, ccy: st.ccy, kind: st.kind, ym, first, last, startsHere, startDate: startsHere ? st.start : first, start: balR2(start), rows, in: inn, out, end: balR2(start + inn - out) };
+}
+/* Where a gap between the bank and Trackr may come from (gap = bank − Trackr): a move of exactly
+   that amount (missing at the bank, or added twice), or the same day, amount and name twice. */
+function balGapHints(rows, gap) {
+  const g = Math.abs(gap || 0), out = new Map();
+  if (g < 0.005) return [];
+  const key = x => `${x.date}|${x.delta}|${String(x.tx.comment || '').trim().toLowerCase()}`, n = {};
+  rows.forEach(x => { n[key(x)] = (n[key(x)] || 0) + 1; });
+  rows.forEach(x => {
+    const id = x.tx.id;
+    if (n[key(x)] > 1) out.set(id, { id, date: x.date, delta: x.delta, name: x.tx.comment || x.tx.type, why: 'twice' });
+    else if (Math.abs(Math.abs(x.delta) - g) < 0.005 && (gap > 0 ? x.delta < 0 : x.delta > 0)) out.set(id, { id, date: x.date, delta: x.delta, name: x.tx.comment || x.tx.type, why: 'same' });
+  });
+  return Array.from(out.values());
+}
 /* A "Balance correction": a transfer from / to nowhere, so it shows in Budget and moves no budget. */
 function balCorrection(ref, delta, today, ccy, name, id) {
   const r = { id, date: today, type: 'transfer', categoryId: null, subCategoryId: null, nature: 'Variable', paymentMethodId: null, accountId: null,
@@ -242,7 +289,7 @@ function balMerge(local, remote) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { balPlaces, balResolve, balAmountIn, balEffects, balCompute, balRefused, balCounts, balCorrection, balTxSig, balMerge, balStatement, BAL_ADJ };
+  module.exports = { balPlaces, balResolve, balAmountIn, balEffects, balCompute, balRefused, balCounts, balCorrection, balTxSig, balMerge, balStatement, balValuesAt, balMonth, balGapHints, BAL_ADJ };
 }
 
 /* ===================== In the app ===================== */
@@ -257,6 +304,31 @@ if (typeof window !== 'undefined') {
   const resetInterim = () => { Object.keys(balanceInterim).forEach(k => delete balanceInterim[k]); };
   const takeSigs = () => { baseSigs = new Map((data.budgetTransactions || []).map(t => [t.id, balTxSig(t)])); };
   const anchor = (places, anchors) => anchors.forEach(a => { const p = places.get(a.ref); p.obj[p.openKey] = a.opening; p.obj[p.dateKey] = a.date; });
+  /* The last saved version, back in place (a change that was refused). */
+  const putBack = () => {
+    let back = null;
+    try { back = JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch (e) {}
+    if (back) { data = back; window.balancesAfterLoad(); }
+  };
+  /* What a change does to money (not its name, category or kept rate). */
+  const moneySig = x => JSON.stringify([x.type, +x.amount || 0, x.currency || 'EUR', x.date, x.accountId || '', x.pocketId || '', x.from || '', x.to || '']);
+  /* Transactions added, changed or deleted since the last save that move a balance on or before
+     the lock date (in their old or their new version). */
+  const lockedHits = (lock, E) => {
+    const hits = [], ids = new Set(), parse = b => { try { return b ? JSON.parse(b) : null; } catch (e) { return null; } };
+    const counts = t => t && t.date && t.date <= lock && balCounts(data, E, t);
+    (data.budgetTransactions || []).forEach(t => {
+      ids.add(t.id);
+      const b = baseSigs.get(t.id);
+      if (b === balTxSig(t)) return;
+      const old = parse(b);
+      if (old && moneySig(old) === moneySig(t)) return;
+      if (counts(t) || counts(old)) hits.push(t.comment || t.type);
+    });
+    baseSigs.forEach((b, id) => { if (ids.has(id)) return; const old = parse(b); if (counts(old)) hits.push(old.comment || old.type); });
+    return hits;
+  };
+  window.balLockedHits = lock => lockedHits(lock, env(false));
   /* After the data was swapped (opened, from the cloud, undo, restore): work balances out, no
      correction (nothing was typed). */
   window.balancesAfterLoad = function () {
@@ -285,15 +357,26 @@ if (typeof window !== 'undefined') {
     Object.keys(data.deletedTx).forEach(id => { if (data.deletedTx[id] < cut) delete data.deletedTx[id]; });
     if (!balancesFromTx()) { baseFor = data; takeSigs(); resetInterim(); return true; }
     const E = env(true);
+    // A closed month is locked (the user's choice, 10 Dec 2026): nothing that moves a balance on or
+    // before its last day changes until the month is reopened. A name or a category still can.
+    const lock = typeof monthLockDate === 'function' ? monthLockDate() : '';
+    if (lock && !fresh && !(opts && (opts.repair || opts.closing))) {
+      const hits = lockedHits(lock, E);
+      if (hits.length) {
+        putBack();
+        const ym = lock.slice(0, 7), month = new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+        alert(`${month} is closed, so this wasn't saved:\n${hits.slice(0, 5).map(h => '• ' + h).join('\n')}${hits.length > 5 ? `\n…and ${hits.length - 5} more` : ''}\n\nNothing dated on or before ${shortDay(lock)} can move a balance now. Date it after, or reopen the month first (Budget → Month close).`);
+        setTimeout(() => render(), 0);
+        return false;
+      }
+    }
     const r = balCompute(data, E);
     // A copy changed without a Budget transaction is put back (written again below): only Budget moves balances.
     // Never below zero (unless it already was, and doesn't get lower).
     if (!fresh && !(opts && opts.repair)) {
       const low = Object.keys(r.values).filter(ref => r.values[ref] < -0.005 && r.values[ref] < (baseValues[ref] == null ? 0 : baseValues[ref]) - 0.005);
       if (low.length) {
-        let back = null;
-        try { back = JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch (e) {}
-        if (back) { data = back; window.balancesAfterLoad(); }
+        putBack();
         const lines = low.map(ref => `• ${r.places.get(ref).name}: ${fmtMoney(r.values[ref], r.places.get(ref).ccy)}`).join('\n');
         alert(`That would take a balance below zero, so it wasn't saved:\n${lines}\n\nCheck the amount, or record the money coming in first.`);
         setTimeout(() => render(), 0);
@@ -321,6 +404,9 @@ if (typeof window !== 'undefined') {
     balInterim(r, d);
   };
   window.balancesNow = () => balCompute(data, env(false));
+  window.balancesAt = date => balValuesAt(data, env(false), date);
+  window.balanceMonth = (ref, ym) => balMonth(data, env(false), balResolve(ref, data, env(false)), ym);
+  window.balancePlaces = () => balPlaces(data, env(false));
 
   /* ---- Only Budget moves balances: other pages fill in Budget ----
      One transaction: the Budget form opens filled in. Several: the "Add to Budget" window lists
@@ -538,7 +624,48 @@ if (typeof window !== 'undefined') {
      The balance after each transaction, so it can be compared with Revolut's list; the money no
      transaction explains (corrections) counted apart; what touches it but moves nothing, with
      why; "Compare with the bank" says if it matches, and marks the day it did (p.obj.reconciled). */
-  window.openStatement = function (ref) { ui.modal = { type: 'statement', payload: { ref, real: '', all: false } }; render(); };
+  /* opts.month 'YYYY-MM': that month only (start, every move with the balance after it, end), as
+     asked on 10 Dec 2026: "how much went out, when, and which amount took it down by how much".
+     opts.gap: the gap found at the month close, to point at what may explain it. */
+  window.openStatement = function (ref, opts) { ui.modal = { type: 'statement', payload: { ref, real: '', all: false, month: (opts && opts.month) || null, gap: opts && opts.gap != null ? +opts.gap : null, back: (opts && opts.back) || null } }; render(); };
+  const ymLabel = ym => new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  const ymShift = (ym, n) => { const d = new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+  window.statementMonth = function (n) { const p = ui.modal.payload; p.month = n === null ? null : n === 0 ? todayYmd().slice(0, 7) : ymShift(p.month || todayYmd().slice(0, 7), n); p.gap = null; p.all = false; render(); };
+  function statementMonthHtml(p, key, head, tabs) {
+    const mo = balMonth(data, env(false), key, p.month);
+    const nav = `<div class="st-month"><button class="btn small ghost" aria-label="Month before" onclick="statementMonth(-1)">${ic('chevronLeft', 15)}</button><b>${escHtml(ymLabel(p.month))}</b><button class="btn small ghost" aria-label="Month after" ${p.month >= todayYmd().slice(0, 7) ? 'disabled' : ''} onclick="statementMonth(1)">${ic('chevronRight', 15)}</button><button class="btn small" onclick="statementMonth(null)">All time</button></div>`;
+    const tabRow = tabs.length > 1 ? `<div class="st-tabs">${tabs.map(t => `<button class="tx-chip ${t.ref === key ? 'on' : ''}" onclick="ui.modal.payload.ref='${t.ref}';ui.modal.payload.gap=null;render()">${escHtml(t.name)}</button>`).join('')}</div>` : '';
+    const back = p.back ? `<button class="btn small ghost st-backbtn" onclick="${escHtml(p.back)}">${ic('chevronLeft', 14)} Back to the close</button>` : '';
+    const pl = placeObj(key), name = pl ? pl.name : 'Statement';
+    if (!mo) return `${head('Statement · ' + escHtml(name))}${back}${tabRow}${nav}<div class="dim" style="padding:12px 0;">Trackr didn't follow this balance yet in ${escHtml(ymLabel(p.month))}.</div>`;
+    const m = (v, sign) => (sign && v > 0 ? '+' : sign && v < 0 ? '-' : '') + fmtMoney(sign ? Math.abs(v) : v, mo.ccy);
+    const hints = p.gap != null ? balGapHints(mo.rows, p.gap) : [], hint = new Map(hints.map(h => [h.id, h]));
+    const closed = typeof monthCloseRecord === 'function' ? monthCloseRecord(p.month, key) : null;
+    const sig = x => `${x.date}|${x.delta}|${String(x.tx.comment || '').trim().toLowerCase()}`, seen = {};
+    mo.rows.forEach(x => { seen[sig(x)] = (seen[sig(x)] || 0) + 1; });
+    const desc = mo.rows.slice().reverse(), shown = p.all ? desc : desc.slice(0, 80);
+    const row = x => { const h = hint.get(x.tx.id); return `<div class="st-row ${x.correction ? 'st-corr' : ''} ${h ? 'st-hint' : ''}" onclick="closeModal();openTxForm('${x.tx.id}')" title="Open it">
+        <span class="st-day">${escHtml(shortDay(x.date))}</span>
+        <span class="st-what"><b>${escHtml(x.correction ? 'Correction · not explained' : (x.tx.comment || x.tx.type))}</b>${x.correction ? '<span class="dim">Money no transaction explains</span>' : x.tx.type === 'transfer' ? `<span class="dim">${escHtml((x.delta < 0 ? '→ ' + (x.tx.toLabel || '') : '← ' + (x.tx.fromLabel || '')).trim())}</span>` : ''}${seen[sig(x)] > 1 ? '<span class="st-flag">Twice?</span>' : ''}${h && h.why === 'same' ? '<span class="st-flag">Same as the gap</span>' : ''}</span>
+        <span class="st-amt num ${x.delta > 0 ? 'positive' : ''}">${m(x.delta, true)}</span>
+        <span class="st-bal num dim">${m(x.after)}</span></div>`; };
+    const gapNote = p.gap == null || Math.abs(p.gap) < 0.005 ? '' : `<div class="st-note st-miss"><b>${m(Math.abs(p.gap))} ${p.gap > 0 ? 'more' : 'less'} at the bank on ${escHtml(shortDay(mo.last))}.</b> ${p.gap > 0 ? 'Money came in that Trackr doesn\'t have, or a payment here never left the bank' : 'Money went out that Trackr doesn\'t have (a payment not added yet, a fee?), or an income here never came'}.${hints.length ? ` ${hints.length} line${hints.length === 1 ? '' : 's'} below may explain it.` : ' No line here has that amount: look for one missing.'}</div>`;
+    return `${head('Statement · ' + escHtml(mo.name))}${back}${tabRow}${nav}
+      <div class="st-head st-head4">
+        <div><div class="eyebrow">${mo.startsHere ? 'Started ' + escHtml(shortDay(mo.startDate)) : 'On ' + escHtml(shortDay(mo.first))}</div><b class="num">${m(mo.start)}</b></div>
+        <div><div class="eyebrow">Came in</div><b class="num positive">${m(mo.in)}</b></div>
+        <div><div class="eyebrow">Went out</div><b class="num negative">${mo.out ? '-' + m(mo.out) : m(0)}</b></div>
+        <div><div class="eyebrow">On ${escHtml(shortDay(mo.last))}</div><b class="num">${m(mo.end)}</b></div>
+      </div>
+      ${closed ? `<div class="st-note ${closed.how === 'skip' ? '' : 'st-match'}">${closed.how === 'skip' ? `Ignored at the close of ${escHtml(ymLabel(p.month))}.` : `${ic('check', 13)} Closed: the bank showed ${m(closed.bank)} on ${escHtml(shortDay(mo.last))}${closed.how === 'accept' ? ` (a gap of ${m(Math.abs(closed.gap))} kept as not explained)` : ''}.`}</div>` : ''}
+      ${gapNote}
+      <div class="st-list">
+        <div class="st-row st-cols dim"><span>Day</span><span>What</span><span>Amount</span><span>Balance after</span></div>
+        ${shown.map(row).join('') || `<div class="dim" style="padding:10px 0;">Nothing moved this balance in ${escHtml(ymLabel(p.month))}.</div>`}
+        ${desc.length > shown.length ? `<button class="btn small" style="margin-top:8px;" onclick="ui.modal.payload.all=true;render()">Show all ${desc.length}</button>` : ''}
+        <div class="st-row st-start"><span class="st-day">${escHtml(shortDay(mo.startDate))}</span><span class="st-what"><b>${mo.startsHere ? 'Start' : 'Start of the month'}</b><span class="dim">${mo.startsHere ? 'what the bank showed that day' : 'the balance carried over'}</span></span><span></span><span class="st-bal num">${m(mo.start)}</span></div>
+      </div>`;
+  }
   const placeObj = ref => { const pl = balPlaces(data, env(false)).get(balResolve(ref, data, env(false))); return pl || null; };
   const stmtPlaces = ref => {
     const a = ref.startsWith('acc:') || ref.startsWith('pk:') ? accountById(ref.split(':')[1]) : null;
@@ -550,7 +677,9 @@ if (typeof window !== 'undefined') {
       <p style="font-size:14px;line-height:1.5;margin:0 0 10px;">Your balances are still numbers typed by hand, so Trackr can't show where each euro went.</p>
       <p class="dim" style="font-size:13px;line-height:1.5;margin:0 0 12px;">Switch to <b>balances from transactions</b>: you type what each bank app shows today once, then only money coming in or going out moves a balance, and transfers move both accounts together.</p>
       <div class="modal-actions"><button class="btn ghost" onclick="closeModal()">Not now</button><button class="btn primary" onclick="openBalanceSwitch()">Start the balance check</button></div>`;
-    const key = balResolve(p.ref, data, env(false)), st = balStatement(data, env(false), key);
+    const key = balResolve(p.ref, data, env(false));
+    if (p.month) return statementMonthHtml(p, key, head, stmtPlaces(key));
+    const st = balStatement(data, env(false), key);
     if (!st) return `${head('Statement')}<div class="modal-actions"><button class="btn primary" onclick="closeModal()">OK</button></div>`;
     const m = (v, sign) => (sign && v > 0 ? '+' : sign && v < 0 ? '-' : '') + fmtMoney(sign ? Math.abs(v) : v, st.ccy);
     const pl = placeObj(key), rec = pl && pl.obj.reconciled;
@@ -568,6 +697,7 @@ if (typeof window !== 'undefined') {
         <span class="st-bal num dim">${m(x.after)}</span></div>`;
     return `${head('Statement · ' + escHtml(st.name))}
       ${tabs.length > 1 ? `<div class="st-tabs">${tabs.map(t => `<button class="tx-chip ${t.ref === key ? 'on' : ''}" onclick="ui.modal.payload.ref='${t.ref}';ui.modal.payload.all=false;render()">${escHtml(t.name)}</button>`).join('')}</div>` : ''}
+      <div class="st-month"><b>All time</b><button class="btn small" onclick="statementMonth(0)">Month by month</button></div>
       <div class="st-head">
         <div><div class="eyebrow">Trackr</div><b class="num">${m(st.value)}</b></div>
         <div><div class="eyebrow">Started</div><span class="num">${m(st.opening)}</span> <span class="dim">on ${escHtml(shortDay(st.start))}</span></div>

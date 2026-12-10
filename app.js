@@ -473,6 +473,7 @@ function defaultData() {
       applyTradesToHoldings: false, // no longer used: buys and sells aren't recorded (13 Nov 2026); kept for older data
       inboxChannels: {}, // Inbox (inbox.js): { claude: 'YYYY-MM-DD', applepay: 'YYYY-MM-DD' } when its connector / token is on
       balanceModel: '', // 'tx' once switched (balances.js): a balance = its starting point + its transactions
+      monthCloseFrom: '2026-12', // the first month closed (monthclose.js, 10 Dec 2026): from then on every month is closed once over
       walletCards: [], // Settings → Apple Pay (applepay.js): [{ name: 'Wallet card name', ref: 'acc:ID' | 'pk:ACC:POCKET' }]
       privacyMode: false,
       eurUsdRate: 1.08, // used to blend USD crypto purchases into one EUR average price
@@ -541,7 +542,7 @@ function defaultData() {
     inboxRejected: [], // what you rejected in Money → Inbox, kept 30 days to put back (inbox.js)
     inboxImports: [], // what one Add in Inbox put into Budget ({ id, at, txIds, count, source }), 90 days, to undo later (inbox.js)
     trips: [], // trips with dates and a budget (the Trips page was removed, 2 Nov 2026; kept)
-    monthClose: {}, // 'YYYY-MM' → { at, note }: the month-end check (monthclose.js)
+    monthClose: {}, // 'YYYY-MM' → { at, note, locked, closedAt, places, snoozeUntil }: the month close (monthclose.js)
     vat: { rate: 21, pocket: '', freelanceIncludesVat: true, paid: {} },
     // Each crypto asset is tracked in one of two modes:
     //  - 'snapshot': a per-broker holding snapshot — broker, quantity, avg price, currency, no
@@ -3355,6 +3356,7 @@ function budgetGroups() {
       ...(budgetLimitsOn() ? [{ id: 'budgets', label: 'Budgets' }] : []),
     ] },
     { id: 'shops', label: 'Where you shop', tabs: [{ id: 'shops', label: 'Where you shop' }] },
+    { id: 'close', label: 'Accounts & close', tabs: [{ id: 'close', label: 'Accounts & close' }] },
     { id: 'setup', label: 'Setup', tabs: [{ id: 'categories', label: 'Categories & rules' }, { id: 'import', label: 'Imports' }] },
   ];
 }
@@ -3382,6 +3384,7 @@ function renderBudget() {
       : typeof budgetViewHeadHtml === 'function' ? budgetViewHeadHtml(group) : ''}
     ${ui.budgetTab === 'transactions' ? budgetTransactionsTab() : ''}
     ${ui.budgetTab === 'shops' && typeof shopsViewHtml === 'function' ? shopsViewHtml() : ''}
+    ${ui.budgetTab === 'close' && typeof monthCloseViewHtml === 'function' ? monthCloseViewHtml() : ''}
     ${ui.budgetTab === 'recurring' ? budgetRecurringTab() : ''}
     ${ui.budgetTab === 'forecast' && typeof budgetForecastTab === 'function' ? budgetForecastTab() : ''}
     ${ui.budgetTab === 'totals' ? budgetTotalsTab() : ''}
@@ -5199,6 +5202,7 @@ window.__modalRenderers.tx = function (p) {
         ${chip(p.date === yest, `updateTxField('date','${yest}')`, 'Yesterday')}
         <label class="tx-chip ${other ? 'on' : ''} tx-date-chip">${other ? escHtml(ymdToDate(p.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })) : 'Other day'}<input type="date" value="${escHtml(p.date || '')}" onchange="updateTxField('date',this.value)"></label>
       </div>
+      ${typeof txLockNoteHtml === 'function' ? txLockNoteHtml(p) : ''}
       ${isTransfer ? '' : `
       ${data.accounts.length ? `<div class="tx-label">Account <span style="opacity:.5;font-weight:500;">(its balance follows)</span>${p.accountId ? '' : ' <span class="tx-need">pick one</span>'}</div>
       <div class="tx-chips">

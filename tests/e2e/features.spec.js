@@ -40,12 +40,12 @@ test('can I afford it; no Safe to spend or loan card on Home', async ({ page }) 
   expect(errors).toEqual([]);
 });
 
-test('the month-end check', async ({ page }) => {
+test('the month close keeps the month-end checks and a note, and Month notes lists it', async ({ page }) => {
   const errors = await openApp(page);
-  await page.evaluate(() => openMonthClose('2026-10'));
-  await expect(page.locator('.mc-step').first()).toBeVisible();
+  await page.evaluate(() => { data.settings.balanceModel = 'tx'; data.balanceRepair = { switchedAt: 'test', reviewedAt: 'test' }; balancesAfterLoad(); save(); openMonthClose('2026-10'); });
+  await expect(page.locator('.modal .modal-title')).toHaveText('Close October 2026');
   await page.locator('.modal textarea').fill('A calm month.');
-  await page.locator('.modal .modal-actions .btn.primary').click();
+  await page.locator('.modal textarea').blur();
   expect(await page.evaluate(() => data.monthClose['2026-10'].note)).toBe('A calm month.');
   await page.evaluate(() => { openMonthClose('2026-10'); ui.modal.payload.tab = 'notes'; render(); });
   await expect(page.locator('.mc-entry')).toContainText('A calm month.');

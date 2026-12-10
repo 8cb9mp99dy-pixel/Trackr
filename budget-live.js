@@ -437,7 +437,7 @@ if (typeof module !== 'undefined' && module.exports) {
      Instead of the Transactions / Totals / Planning / Setup tabs, the month comes first, then one
      tile per place to go, each with its live figure; a tile opens its view, which has "‹ Budget"
      to come back (and its neighbours, for Planning and Setup). */
-  const VIEW_TITLES = { totals: 'Totals', recurring: 'Recurring', forecast: 'Forecast', budgets: 'Budgets', shops: 'Where you shop', categories: 'Categories & rules', import: 'Imports' };
+  const VIEW_TITLES = { totals: 'Totals', recurring: 'Recurring', forecast: 'Forecast', budgets: 'Budgets', shops: 'Where you shop', close: 'Accounts & close', categories: 'Categories & rules', import: 'Imports' };
   window.budgetViewTitle = id => VIEW_TITLES[id] || 'Budget';
   const safe = f => { try { return f(); } catch (e) { return null; } };
   function hubTiles() {
@@ -467,6 +467,8 @@ if (typeof module !== 'undefined' && module.exports) {
     // Where you shop: the top one over 12 months.
     const top = typeof shopsTopLine === 'function' ? safe(() => shopsTopLine()) : null;
     tiles.push({ id: 'shops', icon: 'receipt', label: 'Where you shop', value: top ? escHtml(top.name) : '—', sub: top ? `${fmtMoney(top.total)} · ${top.count}× in 12 months` : 'Name your expenses to see it', text: true });
+    // Accounts & close: every balance month by month, and the month to close.
+    if (typeof monthCloseTile === 'function') { const c = safe(() => monthCloseTile()); if (c) tiles.push({ id: 'close', icon: 'lock', label: 'Accounts & close', value: c.value, sub: c.sub, dot: c.dot, text: true }); }
     // Categories & rules.
     const cats = (data.categories.expense || []).length + (data.categories.income || []).length, rules = typeof txRules === 'function' ? txRules().length : 0;
     tiles.push({ id: 'categories', icon: 'list', label: 'Categories & rules', value: `${cats}`, sub: `categor${cats === 1 ? 'y' : 'ies'} · ${rules} rule${rules === 1 ? '' : 's'}` });

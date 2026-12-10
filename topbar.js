@@ -15,6 +15,9 @@
  */
 
 const STALE_BALANCE_DAYS = 30, STALE_PRICE_DAYS = 7, STALE_MANUAL_DAYS = 30;
+/* Private Equity is valued a few times a year: asked for once every 3 months (the user, 10 Dec 2026). */
+const STALE_PE_DAYS = 91;
+const isPrivateEquity = a => /private\s*equity/i.test(String((a && a.assetType) || ''));
 const daysSince = iso => (iso ? (Date.now() - new Date(iso).getTime()) / 86400000 : Infinity);
 
 /* Latest date a bank account was confirmed: its form saved, "still correct", or a transaction
@@ -49,9 +52,9 @@ function actionItems() {
     if (!(assetStats(a.id).quantity > 0)) return;
     const manualPrice = a.manualPrice != null;
     const days = daysSince(a.priceUpdatedAt);
-    const limit = manualPrice ? STALE_MANUAL_DAYS : STALE_PRICE_DAYS;
+    const limit = isPrivateEquity(a) ? STALE_PE_DAYS : manualPrice ? STALE_MANUAL_DAYS : STALE_PRICE_DAYS;
     const priceTxt = assetHasPrice(a) ? fmtMoney(assetPrice(a), a.priceCurrency) : 'no price';
-    const item = { key: 'a:' + a.id, days, icon: assetLogoHtml(a.logo, a.assetType, 22), name: a.name || a.ticker, detail: `${manualPrice ? 'Price typed by you' : 'Live price'}: ${priceTxt} · ${a.priceUpdatedAt ? timeAgo(a.priceUpdatedAt) : 'never updated'}`, actions: [
+    const item = { key: 'a:' + a.id, days, limit, icon: assetLogoHtml(a.logo, a.assetType, 22), name: a.name || a.ticker, detail: `${manualPrice ? 'Price typed by you' : 'Live price'}: ${priceTxt} · ${a.priceUpdatedAt ? timeAgo(a.priceUpdatedAt) : 'never updated'}`, actions: [
       ...(a.isin ? [{ label: 'Refresh', onclick: `refreshAssetPriceNow('${a.id}')`, primary: true }] : []),
       { label: 'Set price', onclick: `closeModal();openPositionForm('${a.id}')` },
     ] };
@@ -148,7 +151,7 @@ function topbarHtml() {
 function dataQuality(manual) {
   const dated = (manual || actionItems().manual).filter(it => it.days != null);
   if (!dated.length) return null;
-  const fresh = dated.filter(it => it.days <= STALE_MANUAL_DAYS).length;
+  const fresh = dated.filter(it => it.days <= (it.limit || STALE_MANUAL_DAYS)).length;
   return { pct: Math.round(fresh / dated.length * 100), fresh, total: dated.length };
 }
 function openActionRequired(tab) { ui.actionTab = tab || ui.actionTab || 'attention'; ui.modal = { type: 'actionRequired' }; render(); }
@@ -180,7 +183,7 @@ window.__modalRenderers.actionRequired = function () {
     ${tab === 'manual' && dataQuality(manual) ? (q => `<div class="dq"><div class="dq-bar"><span style="width:${q.pct}%;"></span></div><div><strong>Data quality ${q.pct}%</strong> <span style="opacity:.6;">· ${q.fresh} of ${q.total} values kept by hand were checked in the last ${STALE_MANUAL_DAYS} days</span></div></div>`)(dataQuality(manual)) : ''}
     <div style="font-size:12.5px;opacity:.6;margin-bottom:10px;">${tab === 'manual'
       ? 'Trackr isn\'t connected to your banks: these numbers only change when you update them.'
-      : `Shown when a balance wasn't checked for ${STALE_BALANCE_DAYS} days, a live price is older than ${STALE_PRICE_DAYS} days, a price you typed is older than ${STALE_MANUAL_DAYS} days, or sync fails.`}</div>
+      : `Shown when a balance wasn't checked for ${STALE_BALANCE_DAYS} days, a live price is older than ${STALE_PRICE_DAYS} days, a price you typed is older than ${STALE_MANUAL_DAYS} days (Private Equity: every 3 months), or sync fails.`}</div>
     <div class="stack-gap-8">${list.map(actionRowHtml).join('') || `<div class="empty-state"><div class="title">${tab === 'manual' ? 'Nothing kept by hand yet' : 'Nothing needs a look'}</div><div class="sub">${tab === 'manual' ? 'Add a bank account to see it here.' : 'Everything is up to date.'}</div></div>`}</div>`}`;
 };
 
