@@ -220,7 +220,7 @@ if (typeof module !== 'undefined' && module.exports) {
       <div class="mcl-sum mcl-sum-h dim"><span>Balance</span><span>The bank on ${escHtml(shortDay(end))}</span><span>Trackr now</span></div>
       ${rows}
       ${x.note ? `<p class="mcl-note">${escHtml(x.note)}</p>` : ''}
-      <div class="modal-actions"><button class="btn ghost" onclick="monthCloseReopen('${ym}')">${ic('undo', 14)} Reopen ${escHtml(monthName(ym))}</button><button class="btn primary" onclick="closeModal()">OK</button></div>`;
+      <div class="modal-actions"><button class="btn ghost" onclick="monthCloseReopen('${ym}')">${ic('undo', 14)} Reopen ${escHtml(monthName(ym))}</button>${typeof downloadMonthReport === 'function' ? `<button class="btn" onclick="downloadMonthReport('${ym}')">${ic('download', 14)} Report for AI</button>` : ''}<button class="btn primary" onclick="closeModal()">OK</button></div>`;
   }
   function notesHtml() {
     const months = Object.keys(store()).filter(ym => store()[ym] && (store()[ym].locked || store()[ym].at || store()[ym].note)).sort().reverse();
@@ -272,6 +272,8 @@ if (typeof module !== 'undefined' && module.exports) {
     if (typeof offerUndo === 'function') offerUndo(`${label(ym)} closed`, before);
     render();
     if (typeof fxSuccess === 'function') fxSuccess(`${label(ym)} closed`);
+    // The month's report for an AI outside Trackr lands in Downloads (month-report.js).
+    if (typeof downloadMonthReport === 'function') setTimeout(() => downloadMonthReport(ym, true), 400);
   };
   /* Reopen: this month and every month closed after it. The corrections made at the close stay
      (they're in Budget, marked "not explained": delete them there if you don't want them). */
@@ -328,7 +330,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const m = ui.budgetMonth || appToday(), ym = dateToYmd(m).slice(0, 7), x = store()[ym] || {}, cur = todayYmd().slice(0, 7);
     if (!balancesFromTx()) return `<div class="card"><div class="empty-state"><div class="title">Balances don't follow your transactions yet</div><div class="sub">Switch first: then every balance shows month by month, and each month can be closed.</div><button class="btn primary" style="margin-top:10px;" onclick="openBalanceSwitch()">Start the balance check</button></div></div>`;
     const due = monthCloseDue();
-    const status = x.locked ? `<div class="mcv-status ok">${ic('lock', 15)}<span><b>${escHtml(label(ym))} is closed.</b> Every balance was compared with the bank.</span><button class="btn small" onclick="openMonthClose('${ym}')">See the close</button></div>`
+    const status = x.locked ? `<div class="mcv-status ok">${ic('lock', 15)}<span><b>${escHtml(label(ym))} is closed.</b> Every balance was compared with the bank.</span><button class="btn small" onclick="openMonthClose('${ym}')">See the close</button>${typeof downloadMonthReport === 'function' ? `<button class="btn small" onclick="downloadMonthReport('${ym}')">${ic('download', 13)} Report for AI</button>` : ''}</div>`
       : ym < closeFrom() ? `<div class="mcv-status"><span>Month closes start with ${escHtml(label(closeFrom()))}.</span></div>`
       : ym >= cur ? `<div class="mcv-status ${due ? 'due' : ''}"><span>${escHtml(label(ym))} closes from ${escHtml(shortDay(ymAdd(ym, 1) + '-01'))}: Trackr will ask you.${due ? ` <b>${escHtml(label(due))} isn't closed yet.</b>` : ''}</span>${due ? `<button class="btn small primary" onclick="openMonthClose('${due}')">Close ${escHtml(monthName(due))}</button>` : `<button class="btn small ghost" onclick="openMonthClose('${ym}')">Prepare</button>`}</div>`
       : `<div class="mcv-status due"><span><b>${escHtml(label(ym))} isn't closed yet.</b>${due && due !== ym ? ` ${escHtml(label(due))} comes first.` : ''}</span><button class="btn small primary" onclick="openMonthClose('${due && due < ym ? due : ym}')">Close ${escHtml(monthName(due && due < ym ? due : ym))}</button></div>`;

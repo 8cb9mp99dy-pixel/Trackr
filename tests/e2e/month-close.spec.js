@@ -58,7 +58,16 @@ test('close: match, a gap looked at and kept, ignored; then the month is locked 
   await row('acc:acc_demo2').getByRole('button', { name: 'Same as Trackr' }).click();
   await expect(row('acc:acc_demo2')).toContainText('Matches');
   await page.evaluate(() => document.querySelectorAll('.mcl-row:not(.done)').forEach(el => closeSkip('2026-09', el.dataset.ref, true)));
+  // Closing downloads the month's report for an AI (month-report.js).
+  const dl = page.waitForEvent('download');
   await modal.getByRole('button', { name: 'Close September', exact: true }).click();
+  const file = await dl;
+  expect(file.suggestedFilename()).toBe('Trackr-2026-09-for-AI.md');
+  const text = require('fs').readFileSync(await file.path(), 'utf8');
+  expect(text).toContain('# Trackr: September 2026');
+  expect(text).toContain('Corner Bistro');
+  expect(text).toMatch(/gap of 12\.40 kept as not explained/);
+  expect(text).toContain('```csv');
   const st = await page.evaluate(() => {
     const x = data.monthClose['2026-09'], c = data.budgetTransactions.find(t => t.id === x.places['acc:acc_demo1'].corrId);
     return { locked: x.locked, how: x.places['acc:acc_demo1'].how, two: x.places['acc:acc_demo2'].how, corr: c && [c.date, c.amount, c.from, c.correction], lock: monthLockDate(), end: balancesAt('2026-09-30').values['acc:acc_demo1'] };
@@ -83,6 +92,9 @@ test('close: match, a gap looked at and kept, ignored; then the month is locked 
   // The closed month: a summary, then Reopen.
   await page.evaluate(() => openMonthClose('2026-09'));
   await expect(modal.locator('.modal-title')).toHaveText('September 2026 · closed');
+  const again = page.waitForEvent('download');
+  await modal.getByRole('button', { name: 'Report for AI' }).click();
+  expect((await again).suggestedFilename()).toBe('Trackr-2026-09-for-AI.md');
   await modal.getByRole('button', { name: 'Reopen September' }).click();
   expect(await page.evaluate(() => [data.monthClose['2026-09'].locked, monthLockDate(), monthCloseDue()])).toEqual([false, '', '2026-09']);
   expect(await page.evaluate(() => { const t = data.budgetTransactions.find(x => x.id === 'tx_8'); t.amount = 20; save(); return data.budgetTransactions.find(x => x.id === 'tx_8').amount; })).toBe(20);
