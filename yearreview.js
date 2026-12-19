@@ -54,7 +54,7 @@ if (typeof module !== 'undefined' && module.exports) {
   };
   /* Net worth on the first and last saved day of the year (Wealth history). */
   function yearNetWorth(year) {
-    const h = (data.history || []).filter(x => String(x.date).slice(0, 4) === String(year) && x.netWorth != null);
+    const h = (typeof historyLive === 'function' ? historyLive() : data.history || []).filter(x => String(x.date).slice(0, 4) === String(year) && x.netWorth != null);
     return h.length >= 2 ? { from: h[0], to: h[h.length - 1] } : null;
   }
   window.openYearReview = function (year) {

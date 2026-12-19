@@ -196,6 +196,25 @@ function balValuesAt(doc, env, date) {
   });
   return { values, places };
 }
+/* Every balance at the end of each day asked for, in one pass (the charts' history, overhaul
+   19 Dec 2026): { [date]: { [ref]: value | null } }, null before a place's start. Same rules as
+   balValuesAt (moves on or after the start, in the place's currency), so a transaction dated in
+   the past moves every day from its own date on, and none before. */
+function balValuesOn(doc, env, dates) {
+  const places = balPlaces(doc, env), days = Array.from(new Set((dates || []).filter(Boolean))).sort();
+  const effects = balEffects(doc, env, doc.budgetTransactions || [], places)
+    .filter(e => { const p = places.get(e.ref); return p.opening != null && p.openingDate && e.date >= p.openingDate; })
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const sum = {}, out = {};
+  let i = 0;
+  days.forEach(day => {
+    while (i < effects.length && effects[i].date <= day) { const e = effects[i++]; sum[e.ref] = (sum[e.ref] || 0) + e.delta; }
+    const v = {};
+    places.forEach((p, ref) => { v[ref] = p.opening != null && p.openingDate && p.openingDate <= day ? balR2(p.opening + (sum[ref] || 0)) : null; });
+    out[day] = v;
+  });
+  return out;
+}
 /* One place over one month ('YYYY-MM'), like a monthly bank statement: the balance at the start
    (or its start, if it began that month), every move with the balance after it (oldest first),
    what came in, what went out, the balance at the end. null if the place didn't exist yet. */
@@ -289,7 +308,7 @@ function balMerge(local, remote) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { balPlaces, balResolve, balAmountIn, balEffects, balCompute, balRefused, balCounts, balCorrection, balTxSig, balMerge, balStatement, balValuesAt, balMonth, balGapHints, BAL_ADJ };
+  module.exports = { balPlaces, balResolve, balAmountIn, balEffects, balCompute, balRefused, balCounts, balCorrection, balTxSig, balMerge, balStatement, balValuesAt, balValuesOn, balMonth, balGapHints, BAL_ADJ };
 }
 
 /* ===================== In the app ===================== */
@@ -407,6 +426,7 @@ if (typeof window !== 'undefined') {
   window.balancesAt = date => balValuesAt(data, env(false), date);
   window.balanceMonth = (ref, ym) => balMonth(data, env(false), balResolve(ref, data, env(false)), ym);
   window.balancePlaces = () => balPlaces(data, env(false));
+  window.balancesOn = dates => balValuesOn(data, env(false), dates);
 
   /* ---- Only Budget moves balances: other pages fill in Budget ----
      One transaction: the Budget form opens filled in. Several: the "Add to Budget" window lists

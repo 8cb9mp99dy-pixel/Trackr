@@ -189,7 +189,7 @@ if (typeof module !== 'undefined' && module.exports) {
       }
       // Net worth at each month's end (the last daily snapshot of the month).
       const nw = {};
-      (data.history || []).filter(h => h.date && isFinite(+h.netWorth)).sort((a, b) => (a.date < b.date ? -1 : 1)).forEach(h => { nw[h.date.slice(0, 7)] = +h.netWorth; });
+      (typeof historyLive === 'function' ? historyLive() : data.history || []).filter(h => h.date && isFinite(+h.netWorth)).sort((a, b) => (a.date < b.date ? -1 : 1)).forEach(h => { nw[h.date.slice(0, 7)] = +h.netWorth; });
       const rows = safe(() => wealthAssetRows(), []).filter(r => !r.loan), byType = {};
       rows.forEach(r => { byType[r.type || 'Other'] = (byType[r.type || 'Other'] || 0) + (+r.value || 0); });
       const tot = Object.values(byType).reduce((s, v) => s + v, 0) || 1;

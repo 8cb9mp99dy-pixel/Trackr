@@ -10,7 +10,7 @@ test('positions ring: slices, labels, pick from the list, sort, types, eye', asy
   await expect(card.locator('.pc-slice')).toHaveCount(n);
   await expect(card.locator('.pc-row')).toHaveCount(n);
   expect(await card.locator('.pc-lbl').count()).toBeGreaterThan(2);
-  await expect(card.locator('.pc-center')).toContainText('Total value');
+  await expect(card.locator('.pc-center')).toContainText('Invested');
   // Shares add up to 100 %.
   const sum = await card.locator('.pc-slice title').evaluateAll(ts => ts.reduce((s, t) => s + parseFloat(t.textContent.split('·')[1]), 0));
   expect(Math.round(sum)).toBe(100);
@@ -21,7 +21,7 @@ test('positions ring: slices, labels, pick from the list, sort, types, eye', asy
   await expect(card.locator('.pc-row.on .pc-open')).toHaveCount(1);
   // The centre goes back to the total.
   await card.locator('.pc-center').click();
-  await expect(card.locator('.pc-center')).toContainText('Total value');
+  await expect(card.locator('.pc-center')).toContainText('Invested');
   // Sort by name; then the types.
   await card.locator('.pc-sort select').selectOption('name');
   const names = await card.locator('.pc-n1').allInnerTexts();

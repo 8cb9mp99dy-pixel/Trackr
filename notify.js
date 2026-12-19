@@ -228,7 +228,7 @@ function weekSummaryData(start) {
   const top = Object.values(byCat).map(x => Object.assign(x, { color: categoryChartColor('expense', x.id) })).sort((a, b) => b.value - a.value).slice(0, 3);
   const biggest = txs.filter(t => t.type === 'expense').sort((a, b) => toEUR(b.amount, b.currency) - toEUR(a.amount, a.currency))[0] || null;
   // Net worth: the last saved day before the week against the last saved day of it.
-  const hist = (data.history || []).filter(h => typeof h.netWorth === 'number');
+  const hist = (typeof historyLive === 'function' ? historyLive() : data.history || []).filter(h => typeof h.netWorth === 'number');
   const before = hist.filter(h => h.date < from).pop(), last = hist.filter(h => h.date <= to).pop();
   const nwChange = before && last && last.date >= from ? last.netWorth - before.netWorth : null;
   // Recurring payments due in the week starting today's Monday.

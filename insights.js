@@ -38,8 +38,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { category
 
 if (typeof window !== 'undefined') {
   const INSIGHT_HIDE_KEY = 'trackr-insights-hidden';
-  const hidden = () => { try { return JSON.parse(localStorage.getItem(INSIGHT_HIDE_KEY)) || {}; } catch (e) { return {}; } };
-  window.hideInsight = function (key) { const h = hidden(); h[key] = true; try { localStorage.setItem(INSIGHT_HIDE_KEY, JSON.stringify(h)); } catch (e) {} render(); };
+  // Synced since 19 Dec 2026 (layout.js: hidden.insights); this device's old list (INSIGHT_HIDE_KEY) moved there once.
+  const hidden = () => { if (typeof layoutStore === 'function') return layoutStore().hidden.insights || {}; try { return JSON.parse(localStorage.getItem(INSIGHT_HIDE_KEY)) || {}; } catch (e) { return {}; } };
+  window.hideInsight = function (key) { if (typeof layoutSetHidden === 'function') layoutSetHidden('insights', key, true); render(); };
   window.insightsList = function () {
     const out = [], today = todayYmd(), now = appToday(), min = budgetMinMonth();
     // 0. December and January: the year in review (the year that's ending, or the one just ended).

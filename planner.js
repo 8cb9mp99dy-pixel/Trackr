@@ -35,7 +35,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const t = data.targetAllocation || {};
     if (!Object.keys(t).some(k => +t[k] > 0)) return '';
     const byType = {};
-    rows.filter(r => !r.loan && r.value > 0).forEach(r => { byType[r.type] = (byType[r.type] || 0) + r.value; });
+    (typeof allocRows === 'function' ? allocRows : x => x)(rows.filter(r => !r.loan && r.value > 0)).forEach(r => { byType[r.type] = (byType[r.type] || 0) + r.value; });
     const amount = ui.newMoney != null ? ui.newMoney : 250;
     const split = newMoneySplit(byType, t, amount);
     const where = type => {

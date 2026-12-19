@@ -37,7 +37,7 @@ if (typeof window !== 'undefined') {
      snapshot for that day (then labelled "today — estimate for next 1 January"). */
   window.box3Figures = function (year, withLoan) {
     const day = `${year}-01-01`;
-    const h = (data.history || []).find(x => x.date === day) || null;
+    const h = (typeof historyLive === 'function' ? historyLive() : data.history || []).find(x => x.date === day) || null;
     let bank, other, source;
     if (h && h.pos) {
       // Per-holding values of that day: bank accounts and pockets vs everything else.

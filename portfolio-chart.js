@@ -81,6 +81,9 @@ if (typeof module !== 'undefined' && module.exports) {
     items.forEach(it => {
       const [k, ref] = [it.key.slice(0, 1), it.key.slice(2)];
       it.qty = k === 'a' ? assetStats(ref).quantity : cryptoAssetStats(ref).quantity;
+      // The ring is split by what was put in (quantity × average buy price), not by today's price
+      // (the user's rule, 19 Dec 2026); a holding with no known cost counts at its value.
+      it.inv = it.cost > 0 ? it.cost : it.value;
     });
     if (mode !== 'types') return items;
     const by = {};
@@ -89,8 +92,8 @@ if (typeof module !== 'undefined' && module.exports) {
     items.forEach(it => {
       const a = it.key.startsWith('a:') ? assetById(it.key.slice(2)) : null;
       const t = a && typeof assetGroup === 'function' ? assetGroup(a) : (it.type || 'Other');
-      const g = by[t] = by[t] || { key: 't:' + t, name: t, ticker: '', type: t, logo: '', value: 0, cost: 0, n: 0, type_: true, retW: 0, retV: 0 };
-      g.value += it.value; g.cost += it.cost; g.n++;
+      const g = by[t] = by[t] || { key: 't:' + t, name: t, ticker: '', type: t, logo: '', value: 0, cost: 0, inv: 0, n: 0, type_: true, retW: 0, retV: 0 };
+      g.value += it.value; g.cost += it.cost; g.inv += it.inv; g.n++;
       const ret = a && typeof assetReturn5y === 'function' ? assetReturn5y(a) : null;
       if (ret != null) { g.retW += ret * it.value; g.retV += it.value; }
     });
@@ -98,7 +101,7 @@ if (typeof module !== 'undefined' && module.exports) {
   }
   function sorted(list) {
     const s = ui.pcSort || 'size';
-    return list.slice().sort(s === 'gain' ? (a, b) => b.gain - a.gain : s === 'name' ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b.value - a.value);
+    return list.slice().sort(s === 'gain' ? (a, b) => b.gain - a.gain : s === 'name' ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b.inv - a.inv);
   }
   const typeShort = t => (t === 'Private Equity' ? 'PE' : t === 'Real Estate' ? 'RE' : String(t || '?').slice(0, 2));
   function logoChip(it, size) {
@@ -109,26 +112,27 @@ if (typeof module !== 'undefined' && module.exports) {
     if (Math.abs(v) < 0.005) return '<span class="dim">—</span>';
     return `<span class="${v >= 0 ? 'positive' : 'negative'}">${v >= 0 ? '▲' : '▼'} ${fmtMoney(Math.abs(v))}${pct != null ? ` <small>${Math.abs(pct).toFixed(1)}%</small>` : ''}</span>`;
   }
-  function centerHtml(it, total, share) {
-    if (!it) return `<span class="pc-c-k">Total value</span><b class="pc-c-v">${fmtMoney(total)}</b>`;
-    return `<span class="pc-c-k">${escHtml(it.type_ ? it.name : shortSecurityName(it.name))}</span><b class="pc-c-v">${fmtMoney(it.value)}</b><span class="pc-c-s">${share.toFixed(2)}% · ${gainHtml(it.gain, it.pct)}</span>`;
+  function centerHtml(it, total, share, worth) {
+    if (!it) return `<span class="pc-c-k">Invested</span><b class="pc-c-v">${fmtMoney(total)}</b><span class="pc-c-s">Worth now ${fmtMoney(worth)}</span>`;
+    return `<span class="pc-c-k">${escHtml(it.type_ ? it.name : shortSecurityName(it.name))}</span><b class="pc-c-v">${fmtMoney(it.inv)}</b><span class="pc-c-s">${share.toFixed(2)}% of invested · worth ${fmtMoney(it.value)} ${gainHtml(it.gain, it.pct)}</span>`;
   }
 
   window.portfolioChartHtml = function () {
     const mode = ui.pcMode === 'types' ? 'types' : 'positions';
-    const items = pcItems(mode).sort((a, b) => b.value - a.value);
+    const items = pcItems(mode).sort((a, b) => b.inv - a.inv);
     // Types: each its own colour (or the one you picked). Positions: the eight chart colours by
     // size, the smaller ones grey.
     const typeCols = chartTypeColors(items.filter(it => it.type_).map(it => it.type));
     items.forEach((it, i) => { it.shade = it.type_ ? typeCols[it.type] : chartColor(i); });
-    const total = items.reduce((s, x) => s + x.value, 0), cost = items.reduce((s, x) => s + x.cost, 0);
-    const gain = total - cost, gpct = cost ? gain / cost * 100 : 0;
+    const worth = items.reduce((s, x) => s + x.value, 0), cost = items.reduce((s, x) => s + x.cost, 0);
+    const total = items.reduce((s, x) => s + x.inv, 0); // the ring: what was put in
+    const gain = worth - cost, gpct = cost ? gain / cost * 100 : 0;
     const head = `<div class="pc-head">
         <div class="seg-row" style="margin:0;" role="tablist">${[['positions', 'Positions'], ['types', 'Types']].map(([k, l]) => `<button class="seg ${mode === k ? 'on' : ''}" role="tab" aria-selected="${mode === k}" onclick="ui.pcMode='${k}';ui.pcSel=null;render()">${l}</button>`).join('')}</div>
         ${items.length ? `<div class="pc-perf">Your investments are ${gain >= 0 ? 'up' : 'down'} <b class="${gain >= 0 ? 'positive' : 'negative'}">${Math.abs(gpct).toFixed(2)}%</b>, a ${gain >= 0 ? 'profit' : 'loss'} of <b class="${gain >= 0 ? 'positive' : 'negative'}">${fmtMoney(Math.abs(gain))}</b>.</div>` : ''}
       </div>`;
     if (!items.length) return `<div class="card pc-card">${head}<div class="empty-state" style="padding:24px 10px;"><div class="title">No positions yet</div><div class="sub">Add one from + Add, or record a buy at a broker.</div></div></div>`;
-    const arcs = donutArcs(items.map(x => x.value), items.length > 1 ? 0.8 : 0);
+    const arcs = donutArcs(items.map(x => x.inv), items.length > 1 ? 0.8 : 0);
     const sel = items.findIndex(x => x.key === ui.pcSel);
     const animate = !ui.pcDrawn && !(typeof motionReduced === 'function' && motionReduced());
     ui.pcDrawn = true;
@@ -140,17 +144,17 @@ if (typeof module !== 'undefined' && module.exports) {
       ${head}
       <div class="pc-body">
         <div class="pc-chart ${sel >= 0 ? 'has-sel' : ''} typed">
-          <svg viewBox="0 0 520 520" role="img" aria-label="Your ${mode} by value">
+          <svg viewBox="0 0 520 520" role="img" aria-label="Your ${mode} by amount invested">
             <g class="pc-ring">${arcs.map((a, i) => `<path class="pc-slice ${i === sel ? 'on' : ''}" data-k="${escHtml(items[i].key)}" d="${arcPath(a.a0, a.a1)}" style="--d:${(i * 0.035).toFixed(3)}s;--c:${items[i].shade};" onpointerenter="pcHover('${escHtml(items[i].key)}')" onclick="pcPick('${escHtml(items[i].key)}')"><title>${escHtml(items[i].name)} · ${a.share.toFixed(1)}%</title></path>`).join('')}</g>
           </svg>
           ${placeLabels(labelled).map(({ a, i, x, y }, n) => `<button class="pc-lbl ${i === sel ? 'on' : ''}" data-k="${escHtml(items[i].key)}" style="left:${(x / 5.2).toFixed(2)}%;top:${(y / 5.2).toFixed(2)}%;--d:${(0.35 + n * 0.05).toFixed(2)}s" onpointerenter="pcHover('${escHtml(items[i].key)}')" onclick="pcPick('${escHtml(items[i].key)}')" aria-label="${escHtml(items[i].name)} ${a.share.toFixed(1)}%">${logoChip(items[i], 22)}<b>${a.share.toFixed(2)}%</b></button>`).join('')}
-          <button class="pc-center" onclick="pcPick(null)" aria-label="Show the total">${centerHtml(items[sel], total, sel >= 0 ? arcs[sel].share : 0)}</button>
+          <button class="pc-center" onclick="pcPick(null)" aria-label="Show the total">${centerHtml(items[sel], total, sel >= 0 ? arcs[sel].share : 0, worth)}</button>
         </div>
         <div class="pc-list">
           <div class="pc-list-head"><label class="pc-sort">Sort by <select onchange="ui.pcSort=this.value;render()">${[['size', 'Size'], ['gain', 'Gain'], ['name', 'Name']].map(([k, l]) => `<option value="${k}" ${(ui.pcSort || 'size') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label><span class="dim">${items.length} ${mode === 'types' ? 'type' : 'position'}${items.length === 1 ? '' : 's'}</span></div>
           <div class="pc-rows">${list.map((it, n) => `<div class="pc-row ${it.key === ui.pcSel ? 'on' : ''}" data-k="${escHtml(it.key)}" style="--d:${(0.2 + n * 0.03).toFixed(2)}s" onpointerenter="pcHover('${escHtml(it.key)}')" onclick="pcPick('${escHtml(it.key)}')">
               ${it.type_ ? '' : `<span class="pc-key" style="background:${it.shade};" aria-hidden="true"></span>`}${logoChip(it, 32)}
-              <div class="pc-nm"><div class="pc-n1" title="${escHtml(it.name)}">${escHtml(it.type_ ? it.name : shortSecurityName(it.name))}</div><div class="pc-n2">${(total ? it.value / total * 100 : 0).toFixed(1)}% · ${it.type_ ? `${it.n} position${it.n === 1 ? '' : 's'} · invested ${fmtMoney(it.cost)}${it.ret != null ? ` · 5-yr avg ${it.ret.toFixed(1)}%` : ''}` : `×${fmtQty(it.qty)}`}</div></div>
+              <div class="pc-nm"><div class="pc-n1" title="${escHtml(it.name)}">${escHtml(it.type_ ? it.name : shortSecurityName(it.name))}</div><div class="pc-n2">${(total ? it.inv / total * 100 : 0).toFixed(1)}% of invested · ${it.type_ ? `${it.n} position${it.n === 1 ? '' : 's'} · invested ${fmtMoney(it.cost)}${it.ret != null ? ` · 5-yr avg ${it.ret.toFixed(1)}%` : ''}` : `×${fmtQty(it.qty)}`}</div></div>
               <div class="pc-v"><b>${fmtMoney(it.value)}</b><div class="pc-g">${gainHtml(it.gain, it.pct)}</div></div>
               ${it.open && it.key === ui.pcSel ? `<button class="icon-btn-round pc-open" aria-label="Open ${escHtml(it.name)}" onclick="event.stopPropagation();${it.open}">${ic('chevronRight', 15)}</button>` : ''}
             </div>`).join('')}</div>
@@ -168,9 +172,9 @@ if (typeof module !== 'undefined' && module.exports) {
     card.querySelectorAll('[data-k]').forEach(el => el.classList.toggle('on', el.dataset.k === k));
     card.querySelector('.pc-chart').classList.toggle('has-sel', !!k);
     const items = pcItems(ui.pcMode === 'types' ? 'types' : 'positions');
-    const total = items.reduce((s, x) => s + x.value, 0);
+    const total = items.reduce((s, x) => s + x.inv, 0), worth = items.reduce((s, x) => s + x.value, 0);
     const it = items.find(x => x.key === k);
-    card.querySelector('.pc-center').innerHTML = centerHtml(it, total, it && total ? it.value / total * 100 : 0);
+    card.querySelector('.pc-center').innerHTML = centerHtml(it, total, it && total ? it.inv / total * 100 : 0, worth);
   };
   window.pcPick = function (key) {
     ui.pcSel = key && ui.pcSel !== key ? key : null;

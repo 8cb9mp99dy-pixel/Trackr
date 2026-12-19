@@ -1239,8 +1239,9 @@ if (typeof module !== 'undefined' && module.exports) {
   window.inboxTab = function (t) { ui.ibTab = t; ui.ibTop = t === 'same' || t === 'rejected' ? 'done' : 'todo'; render(); };
   window.inboxTop = function (t) { ui.ibTop = t; ui.ibTab = t === 'done' ? 'same' : 'new'; render(); };
   const VIEW_KEY = 'trackr-inbox-view';
-  window.inboxViewPref = function () { if (ui.ibView) return ui.ibView; try { return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'one'; } catch (e) { return 'one'; } };
-  window.inboxView = function (v) { ui.ibView = v; try { localStorage.setItem(VIEW_KEY, v); } catch (e) {} render(); };
+  // Synced since 19 Dec 2026 (layout.js prefs.inboxView); this device's old choice (VIEW_KEY) moved there once.
+  window.inboxViewPref = function () { if (ui.ibView) return ui.ibView; return (typeof layoutPref === 'function' ? layoutPref('inboxView', 'one') : 'one') === 'list' ? 'list' : 'one'; };
+  window.inboxView = function (v) { ui.ibView = v; if (typeof layoutSetPref === 'function') layoutSetPref('inboxView', v); render(); };
   /* ---- One at a time (option C): what needs you first, then what's ready. ---- */
   function deckRows(rows) {
     const wait = rows.filter(r => r.n.form !== 'snapshot' && (r.status === 'new' || r.status === 'check'));

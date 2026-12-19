@@ -15,7 +15,7 @@ const OVERVIEW_PERIODS = ['1W', '1M', '3M', '1Y', 'All'];
 
 function overviewHistoryPoints(scope, cat, days) {
   const from = days ? Date.now() - days * 86400000 : 0;
-  const pts = (data.history || []).filter(h => new Date(h.date).getTime() >= from).map(h => {
+  const pts = (typeof historyLive === 'function' ? historyLive() : data.history || []).filter(h => new Date(h.date).getTime() >= from).map(h => {
     const v = scope === 'financial' ? (cat ? (h.byType ? (h.byType[cat] || 0) : null) : h.portfolioValue) : h.netWorth;
     return typeof v === 'number' ? { x: ymdToDate(h.date).getTime(), label: shortDay(h.date), value: v } : null;
   }).filter(Boolean);
@@ -76,7 +76,7 @@ function itemSeries(it, days) {
     const ks = Object.keys(pos).filter(k => k.startsWith(it.hist.prefix));
     return ks.length ? ks.reduce((s, k) => s + pos[k], 0) : null;
   };
-  const pts = (data.history || []).filter(h => h.pos && h.date >= from && h.date !== todayYmd()).map(h => ({ date: h.date, v: pick(h.pos) })).filter(p => p.v != null);
+  const pts = (typeof historyLive === 'function' ? historyLive() : data.history || []).filter(h => h.pos && h.date >= from && h.date !== todayYmd()).map(h => ({ date: h.date, v: pick(h.pos) })).filter(p => p.v != null);
   pts.push({ date: todayYmd(), v: it.value });
   return pts;
 }
@@ -138,26 +138,30 @@ function brokerBreakdownRows() {
   return investAccounts().map(acc => {
     const holdings = investHoldings(acc);
     const cash = investCash(acc);
-    let cost = 0, valueWithCost = 0;
-    if (acc.kind === 'broker') positionsByBroker(acc.id).forEach(p => { cost += positionCost(p); valueWithCost += positionValue(p); });
-    (data.cryptoAssets || []).forEach(c => cryptoByExchange(c.symbol).filter(x => txNameKey(x.exchange) === txNameKey(acc.name)).forEach(x => { cost += x.costEUR; valueWithCost += x.valueEUR; }));
-    const value = holdings.reduce((s, h) => s + h.value, 0) + cash;
-    return { acc, key: acc.kind + ':' + acc.id, name: acc.name, logo: acc.logo, value, cash, count: holdings.length, gain: valueWithCost - cost, cost };
-  }).filter(r => r.value > 0).sort((a, b) => b.value - a.value).map((r, i, all) => Object.assign(r, { color: fxShade(i, all.length) }));
+    // The split is by what was put in (the user's rule, 19 Dec 2026): each holding at its cost
+    // (at its value when the cost isn't known), cash at what it holds. Today's value is `worth`.
+    let cost = 0, valueWithCost = 0, noCost = 0;
+    const one = (c, v) => { if (c > 0) { cost += c; valueWithCost += v; } else noCost += v; };
+    if (acc.kind === 'broker') positionsByBroker(acc.id).forEach(p => one(positionCost(p), positionValue(p)));
+    (data.cryptoAssets || []).forEach(c => cryptoByExchange(c.symbol).filter(x => txNameKey(x.exchange) === txNameKey(acc.name)).forEach(x => one(x.costEUR, x.valueEUR)));
+    const worth = holdings.reduce((s, h) => s + h.value, 0) + cash;
+    const value = cost + noCost + cash;
+    return { acc, key: acc.kind + ':' + acc.id, name: acc.name, logo: acc.logo, value, worth, cash, count: holdings.length, gain: valueWithCost - cost, cost };
+  }).filter(r => r.value > 0 || r.worth > 0).sort((a, b) => b.value - a.value).map((r, i, all) => Object.assign(r, { color: fxShade(i, all.length) }));
 }
 function overviewBrokersCardHtml() {
   const rows = brokerBreakdownRows();
   const total = rows.reduce((s, r) => s + r.value, 0);
   return `
     <div class="card">
-      <div class="row-flex" style="margin-bottom:12px;"><div class="eyebrow">By broker</div><b>${fmtMoney(total)}</b></div>
+      <div class="row-flex" style="margin-bottom:12px;"><div class="eyebrow" title="Holdings at what you paid, cash at what it holds">By broker · invested</div><b>${fmtMoney(total)}</b></div>
       ${rows.length ? `
         <div class="split-bar">${rows.map(r => `<span style="width:${(r.value / total * 100).toFixed(2)}%;background:${r.color};" title="${escHtml(r.name)} · ${(r.value / total * 100).toFixed(1)}%"></span>`).join('')}</div>
         <div class="brk-list">${rows.map(r => `
           <button class="brk-row" onclick="openInvestAccount('${escHtml(r.key).replace(/'/g, "\\'")}')">
             <span class="brk-logo" style="--c:${r.color};">${logoImg(r.logo, 30)}</span>
             <span class="nm"><span class="nm-1">${escHtml(r.name)}</span><span class="nm-2">${r.count} position${r.count === 1 ? '' : 's'}${r.cash > 0.005 ? ` · ${fmtMoney(r.cash)} cash` : ''}</span></span>
-            <span class="brk-val"><b>${fmtMoney(r.value)}</b><span>${r.cost ? `<span class="perf"><span class="${r.gain >= 0 ? 'positive' : 'negative'}">${r.gain >= 0 ? '+' : '−'}${fmtPct(Math.abs(r.gain / r.cost * 100), false)}</span> · </span>` : ''}${(r.value / total * 100).toFixed(0)}%</span></span>
+            <span class="brk-val"><b>${fmtMoney(r.value)}</b><span>worth now ${fmtMoney(r.worth)} · ${r.cost ? `<span class="perf"><span class="${r.gain >= 0 ? 'positive' : 'negative'}">${r.gain >= 0 ? '+' : '−'}${fmtPct(Math.abs(r.gain / r.cost * 100), false)}</span> · </span>` : ''}${(r.value / total * 100).toFixed(0)}%</span></span>
             <span class="brk-chev">${ic('chevronRight', 16)}</span>
           </button>`).join('')}</div>`
         : `<div class="empty-state" style="padding:20px 10px;"><div class="title">No data yet</div><div class="sub">Add a broker or a crypto exchange.</div><button class="btn primary" style="margin-top:12px;" onclick="openAddMenu()">${ic('plus', 15)} Add</button></div>`}
@@ -186,7 +190,7 @@ function allocationCardHtml(opts) {
     </div>`;
 }
 function overviewAllocationCardHtml() {
-  const rows = typeof wealthAssetRows === 'function' ? wealthAssetRows().filter(r => !r.loan && r.value > 0) : [];
+  const rows = typeof wealthAssetRows === 'function' ? allocRows(wealthAssetRows().filter(r => !r.loan && r.value > 0)) : [];
   const byType = {};
   rows.forEach(r => { byType[r.type] = (byType[r.type] || 0) + r.value; });
   return allocationCardHtml({ title: 'Wealth allocation', link: "goPage('wealth')", segs: Object.keys(byType).map(t => ({ label: t, value: byType[t], color: typeColor(t) })) });

@@ -71,6 +71,12 @@ function wealthAssetRows() {
   }));
   return rows;
 }
+/* Allocation counts what was put in (the user's rule, 19 Dec 2026: "allocation = amount invested,
+   not current market value"): a holding by its cost (quantity × average buy price), cash, pockets
+   and things you own by what they hold. A holding with no known cost counts at its value. Today's
+   value stays on each row as `worth` (shown as "worth now"). */
+function allocAmount(r) { return /^(e|c|lp):/.test(r.key) && r.cost > 0 ? r.cost : r.value; }
+function allocRows(rows) { return rows.map(r => Object.assign({}, r, { value: allocAmount(r), worth: r.value })); }
 function goLoanPage() { ui.modal = null; ui.page = 'investments'; ui.investmentsTab = 'loan'; render(); }
 
 function wealthLiabilityRows() {
@@ -93,7 +99,7 @@ function wealthLiabilityRows() {
 /* The change of a row over the period, in € — from the per-holding values saved each day. null
    when there's no saved value that far back (or the row is new since). */
 function wealthHistoryBase(period) {
-  const hist = (data.history || []).filter(h => h.pos);
+  const hist = (typeof historyLive === 'function' ? historyLive() : data.history || []).filter(h => h.pos);
   if (!hist.length) return null;
   const days = periodToDays(period);
   if (!days) return hist[0];
@@ -194,7 +200,7 @@ function wealthIslands(rows) {
   const pick = f => inv.filter(f);
   const places = list => Array.from(new Set(list.map(r => r.institution).filter(Boolean)));
   // Change over about a month, from the daily values per type (saved since 16 Oct 2026).
-  const hist = (data.history || []).filter(h => h.byType && h.date <= dateToYmd(new Date(appToday().getTime() - 30 * 864e5)));
+  const hist = (typeof historyLive === 'function' ? historyLive() : data.history || []).filter(h => h.byType && h.date <= dateToYmd(new Date(appToday().getTime() - 30 * 864e5)));
   const base = hist.length ? hist[hist.length - 1] : null;
   const typesOf = list => Array.from(new Set(list.filter(r => r.key.startsWith('e:') || r.key.startsWith('c:')).map(r => r.type)));
   const island = (key, label, list, go, extra) => {
@@ -217,7 +223,7 @@ function wealthIslands(rows) {
 function goIsland(tab) { ui.investmentsTab = tab; ui.fromHub = true; goPage('investments'); }
 function wealthHubHtml(rows) {
   const nw = netWorthTotal(), bank = bankTotal();
-  const own = rows.filter(r => !r.loan && r.value > 0);
+  const own = allocRows(rows.filter(r => !r.loan && r.value > 0));
   const groups = groupRows(own, 'type').sort((a, b) => b.value - a.value);
   const cols = chartTypeColors(groups.map(g => g.name));
   const segs = groups.map(g => ({ label: g.name, value: g.value, color: cols[g.name] }));
@@ -257,7 +263,7 @@ function wealthAllocationCardHtml(rows, tab) {
   const by = ui.wealthChartBy || 'type';
   const view = ui.wealthChartView || 'donut';
   const shown = rows.filter(r => !r.loan || tab === 'assets');
-  const groups = groupRows(shown.filter(r => r.value > 0), by === 'asset' ? 'asset' : by).sort((a, b) => b.value - a.value);
+  const groups = groupRows(allocRows(shown.filter(r => r.value > 0)), by === 'asset' ? 'asset' : by).sort((a, b) => b.value - a.value);
   const total = groups.reduce((s, g) => s + g.value, 0);
   const typeCols = by === 'type' ? chartTypeColors(groups.map(g => g.name)) : null;
   const segs = groups.map((g, i) => ({ label: g.name, value: g.value, color: typeCols ? typeCols[g.name] : fxShade(i, groups.length) }));
@@ -266,7 +272,7 @@ function wealthAllocationCardHtml(rows, tab) {
   return `
     <div class="card">
       <div class="row-flex" style="gap:8px;flex-wrap:wrap;margin-bottom:12px;">
-        <div class="eyebrow">${tab === 'liabilities' ? 'Debts' : 'Allocation'}</div>
+        <div class="eyebrow" ${tab === 'liabilities' ? '' : 'title="Holdings at what you paid, cash at what it holds"'}>${tab === 'liabilities' ? 'Debts' : 'Allocation · by amount invested'}</div>
         <div style="display:flex;gap:6px;align-items:center;">
           <select class="mini-select" onchange="ui.wealthChartBy=this.value;ui.wealthFocus=null;render()" aria-label="Group the chart by">
             ${[['asset', 'By asset'], ['type', 'By type'], ['institution', 'By institution']].map(([k, l]) => `<option value="${k}" ${by === k ? 'selected' : ''}>${l}</option>`).join('')}
@@ -312,7 +318,7 @@ function wealthDonutFocus(i) { if (ui.wealthFocus === i) return; ui.wealthFocus 
 /* Compare: your allocation by type vs the one you aim for. */
 function wealthCompareHtml(rows) {
   const byType = {};
-  rows.filter(r => !r.loan && r.value > 0).forEach(r => { byType[r.type] = (byType[r.type] || 0) + r.value; });
+  allocRows(rows.filter(r => !r.loan && r.value > 0)).forEach(r => { byType[r.type] = (byType[r.type] || 0) + r.value; });
   const total = Object.values(byType).reduce((s, v) => s + v, 0) || 1;
   const t = data.targetAllocation || {};
   const types = Array.from(new Set(Object.keys(byType).concat(Object.keys(t)))).sort((a, b) => (byType[b] || 0) - (byType[a] || 0));

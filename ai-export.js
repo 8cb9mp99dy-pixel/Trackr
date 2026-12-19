@@ -129,9 +129,10 @@
         return [str(g.name), r2(s.target != null ? s.target : g.target), r2(s.current), pct(s.pct), r2(s.left), str(g.targetDate), r2(s.perMonth != null ? s.perMonth : g.monthly), str(s.status)]; })];
   }
   function historySheet() {
-    const types = Array.from(new Set((data.history || []).flatMap(h => Object.keys(h.byType || {})))).sort();
+    const hist = (typeof historyLive === 'function' ? historyLive() : data.history || []);
+    const types = Array.from(new Set(hist.flatMap(h => Object.keys(h.byType || {})))).sort();
     return ['Net worth history', ['Date', 'Net worth EUR', 'Investments EUR'].concat(types.map(t => t + ' EUR')),
-      (data.history || []).map(h => [h.date, r2(h.netWorth), r2(h.portfolioValue)].concat(types.map(t => r2((h.byType || {})[t])))) ];
+      hist.map(h => [h.date, r2(h.netWorth), r2(h.portfolioValue)].concat(types.map(t => r2((h.byType || {})[t])))) ];
   }
   function rulesSheet() {
     return ['Rules', ['If the name', 'Text', 'Only for', 'Amount from', 'Amount to', 'Then category', 'Rename to', 'Mark recurring'],
@@ -215,7 +216,7 @@
      added once the file is written). Returns the sheet and the charts that go on it. */
   function chartsSheet(M) {
     const months = M.months.filter(m => m <= todayYmd().slice(0, 7)).slice(-24);
-    const hist = (data.history || []).filter(h => h.date && isFinite(+h.netWorth)).slice().sort((a, b) => (a.date < b.date ? -1 : 1));
+    const hist = (typeof historyLive === 'function' ? historyLive() : data.history || []).filter(h => h.date && isFinite(+h.netWorth)).slice().sort((a, b) => (a.date < b.date ? -1 : 1));
     const nwAt = m => { let v = ''; hist.forEach(h => { if (h.date.slice(0, 7) <= m) v = r2(h.netWorth); }); return v; };
     const from = (() => { const d = ymdToDate(todayYmd()); d.setDate(1); d.setMonth(d.getMonth() - 11); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })();
     const spent = {};

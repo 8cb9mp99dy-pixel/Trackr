@@ -461,6 +461,7 @@ function defaultData() {
       budgetLimitsBeta: false, // the old switch, kept: categoryBudgets replaced it
       categoryBudgets: true, // Budget → Budgets: a monthly limit per category (Settings → Display)
       budgetLayout: { sections: [], charts: [] }, // budget-live.js: your order of the Budget page
+      layout: { order: {}, hidden: {}, collapsed: {}, prefs: {} }, // layout.js (19 Dec 2026): sections shown, folded and their order, the same on every device
       newNav: false, // the beta's switch, no longer read (nav.js)
       showPocketMoves: false, // Budget: list moves between the pockets of one account (never in the totals)
       cardsView: 'stack', // Your cards: 'stack' (like a wallet, the default since 4 Dec 2026) | 'grid' | 'swipe' (the carousel)
@@ -1394,11 +1395,16 @@ function recordHistorySnapshot() {
   const netWorth = netWorthTotal();
   const pv = portfolioValue();
   const pos = holdingValueMap(), byType = valueByAssetType();
+  // Each cash place in its own currency (nwhistory.js reads it to move the day when a transaction is
+  // added, changed or deleted later; 19 Dec 2026). Only once balances come from transactions.
+  const cash = typeof nwCashNow === 'function' ? nwCashNow() : null;
+  const entry = { netWorth, portfolioValue: pv, pos, byType };
+  if (cash) entry.cash = cash;
   const last = data.history[data.history.length - 1];
   if (last && last.date === today) {
-    Object.assign(last, { netWorth, portfolioValue: pv, pos, byType });
+    Object.assign(last, entry);
   } else {
-    data.history.push({ date: today, netWorth, portfolioValue: pv, pos, byType });
+    data.history.push(Object.assign({ date: today }, entry));
   }
 }
 /* Each holding's value in EUR today, one key per place the money sits — saved with the daily
@@ -2819,7 +2825,8 @@ function setPfPeriod(p) { ui.dashboardPortfolioPeriod = p; render(); }
 
 function periodToDays(p) { return { '1D': 1, '1W': 7, '1M': 30, '3M': 90, '6M': 182, '1Y': 365, 'All': null }[p] ?? null; }
 function historyPoints(days, key) {
-  const hist = data.history || [];
+  // Net worth: worked out again from the transactions (nwhistory.js), today live.
+  const hist = key === 'netWorth' && typeof netWorthSeries === 'function' ? netWorthSeries().map(p => ({ date: p.date, netWorth: p.v })) : (typeof historyLive === 'function' ? historyLive() : data.history || []);
   const filtered = days ? hist.filter(h => new Date(h.date).getTime() >= Date.now() - days * 86400000) : hist;
   return filtered.filter(h => typeof h[key] === 'number').map(h => ({ x: new Date(h.date).getTime(), label: shortDay(h.date), value: h[key] }));
 }
@@ -3498,11 +3505,13 @@ function budgetTransactionsTab() {
 }
 /* The month's charts sit in one fold under the summary; it remembers whether you left it open. */
 const BUDGET_CHARTS_KEY = 'trackr-budget-charts';
-function budgetChartsOpen() { try { return localStorage.getItem(BUDGET_CHARTS_KEY) === '1'; } catch (e) { return !!ui.budgetChartsOpen; } }
+// Kept with your data since 19 Dec 2026 (layout.js), so every device shows the same; this device's
+// old choice (BUDGET_CHARTS_KEY) moved there once.
+function budgetChartsOpen() { return typeof layoutIsCollapsed === 'function' ? !layoutIsCollapsed('budget:charts', true) : !!ui.budgetChartsOpen; }
 function toggleBudgetCharts() {
   const open = !budgetChartsOpen();
   ui.budgetChartsOpen = open;
-  try { localStorage.setItem(BUDGET_CHARTS_KEY, open ? '1' : '0'); } catch (e) { /* private mode: this view only */ }
+  if (typeof layoutSetCollapsed === 'function') layoutSetCollapsed('budget:charts', !open);
   render();
 }
 
@@ -3724,7 +3733,7 @@ function monthRecapData(monthDate) {
   const biggest = txs.filter(t => t.type === 'expense').sort((a, b) => toEUR(b.amount, b.currency) - toEUR(a.amount, a.currency))[0] || null;
   const budgets = (data.categories.expense || []).map(c => ({ c, st: budgetStatus(c.id, monthDate) })).filter(x => x.st);
   const ym = `${monthDate.getFullYear()}-${String(monthDate.getMonth() + 1).padStart(2, '0')}`;
-  const hist = (data.history || []).filter(h => h.date.startsWith(ym));
+  const hist = (typeof historyLive === 'function' ? historyLive() : data.history || []).filter(h => h.date.startsWith(ym));
   const nwChange = hist.length >= 2 ? hist[hist.length - 1].netWorth - hist[0].netWorth : null;
   const next = new Date(monthDate.getFullYear(), monthDate.getMonth() + 1, 1);
   const nextYm = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}`;
@@ -3871,7 +3880,8 @@ function budgetTotalsTab() {
    device. Toggling only touches this card (no full re-render), so the roll-down animates and the
    donuts sweep in each time it opens. */
 const CAT_FOLD_KEY = 'trackr-cat-fold';
-function catFoldOpen() { try { return localStorage.getItem(CAT_FOLD_KEY) === '1'; } catch (e) { return false; } }
+// Synced since 19 Dec 2026 (layout.js); this device's old choice (CAT_FOLD_KEY) moved there once.
+function catFoldOpen() { return typeof layoutIsCollapsed === 'function' ? !layoutIsCollapsed('budget:categories', true) : false; }
 function categoryFoldBodyHtml(expenseSegments, incomeSegments, animate) {
   return `<div class="donut-pair">
       ${categoryDonutCardHtml('Spending', expenseSegments, 'No expenses yet this month.', animate, 'expense')}
@@ -3893,7 +3903,7 @@ function categoryFoldHtml(m, expenseSegments, incomeSegments, animate) {
 }
 function toggleCategoryFold() {
   const open = !catFoldOpen();
-  try { localStorage.setItem(CAT_FOLD_KEY, open ? '1' : '0'); } catch (e) { /* private mode: stays for this view only */ }
+  if (typeof layoutStore === 'function') { layoutStore().collapsed['budget:categories'] = !open; save(); } // no redraw: the fold animates below
   const card = document.getElementById('cat-fold'), inner = document.getElementById('cat-fold-inner');
   if (!card || !inner) { render(); return; }
   if (open) {

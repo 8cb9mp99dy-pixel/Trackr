@@ -54,7 +54,7 @@ if (typeof module !== 'undefined' && module.exports) {
   };
   window.nwMovesFor = function (from, to) {
     const things = typeof thingValue === 'function' ? d => (data.belongings || []).reduce((t, b) => t + toEUR(thingValue(b, d), b.currency || 'EUR'), 0) : null;
-    return netWorthMoves(data.history, nwMoveRows(), from, to, things);
+    return netWorthMoves((typeof historyLive === 'function' ? historyLive() : data.history || []), nwMoveRows(), from, to, things);
   };
   window.nwMovesCardHtml = function () {
     const m = ui.nwMonth || appToday();

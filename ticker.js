@@ -17,7 +17,8 @@ const TICKER_MAX = 8, TICKER_STORE = 'trackr-ticker2', TICKER_PERIOD_KEY = 'trac
 const TICKER_PERIODS = [['1D', '1 day'], ['1W', '1 week'], ['1M', '1 month'], ['1Y', '1 year']];
 let tickerState = null, tickerTimer = null, tickerBusy = false;
 
-function tickerPeriod() { try { const p = localStorage.getItem(TICKER_PERIOD_KEY); if (TICKER_PERIODS.some(x => x[0] === p)) return p; } catch (e) {} return '1D'; }
+// Synced since 19 Dec 2026 (layout.js prefs.tickerPeriod); this device's old choice moved there once.
+function tickerPeriod() { const p = typeof layoutPref === 'function' ? layoutPref('tickerPeriod', '1D') : '1D'; return TICKER_PERIODS.some(x => x[0] === p) ? p : '1D'; }
 function tickerLoad() {
   if (tickerState) return tickerState;
   try { tickerState = JSON.parse(localStorage.getItem(TICKER_STORE)); } catch (e) {}
@@ -74,7 +75,7 @@ function liveTickerHtml() {
     </div>`;
 }
 function setTickerPeriod(p) {
-  try { localStorage.setItem(TICKER_PERIOD_KEY, p); } catch (e) {}
+  if (typeof layoutSetPref === 'function') layoutSetPref('tickerPeriod', p);
   document.querySelectorAll('.tk-periods button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
   tickerPaint();
 }

@@ -42,6 +42,8 @@ if (typeof module !== 'undefined' && module.exports) {
   const W = 640, H = 150;
   const signed = v => `${v >= 0 ? '+' : '−'}${fmtMoney(Math.abs(v))}`;
   function nwPoints() {
+    // Worked out again from the transactions (nwhistory.js): a backdated one moves every day from its date on.
+    if (typeof netWorthSeries === 'function') return netWorthSeries().map(p => ({ date: p.date, v: p.v }));
     const pts = (data.history || []).filter(h => h.date && typeof h.netWorth === 'number' && h.date < todayYmd()).map(h => ({ date: h.date, v: h.netWorth }));
     pts.push({ date: todayYmd(), v: netWorthTotal() });
     return pts.sort((a, b) => (a.date < b.date ? -1 : 1));

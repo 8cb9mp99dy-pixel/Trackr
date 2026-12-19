@@ -67,7 +67,7 @@ function linksValue(links) { return (links || []).reduce((s, id) => s + sourceVa
    day if that's at least 30 days ago. null = not enough history yet. */
 function linksMonthlyPace(links) {
   if (!links || !links.length) return null;
-  const hist = (data.history || []).filter(h => h.date < todayYmd());
+  const hist = (typeof historyLive === 'function' ? historyLive() : data.history || []).filter(h => h.date < todayYmd());
   const from = dateToYmd(new Date(Date.now() - 91 * 86400000));
   const base = hist.find(h => h.date >= from && links.every(id => sourceValueOn(id, h) != null));
   if (!base) return null;
