@@ -178,9 +178,8 @@ function renderWealth() {
       </div>
       ${wealthAllocationCardHtml(tab === 'liabilities' ? liabilities : assets, tab)}
     </div>
-    ${typeof nwMovesCardHtml === 'function' ? nwMovesCardHtml() : ''}
+    ${tab !== 'liabilities' && typeof overviewBrokersCardHtml === 'function' ? `<div style="margin-top:20px;">${overviewBrokersCardHtml()}</div>` : ''}
     ${tab !== 'liabilities' && typeof overviewPerformanceCardHtml === 'function' ? `<div style="margin-top:20px;">${overviewPerformanceCardHtml()}</div>` : ''}
-    ${tab !== 'liabilities' && typeof overviewBrokersCardHtml === 'function' ? `<div class="ov-pair">${overviewBrokersCardHtml()}${overviewAllocationCardHtml()}</div>` : ''}
 
     ${tab === 'liabilities' ? `<div class="card" style="margin-top:20px;">
       <div class="eyebrow" style="margin-bottom:14px;">Debts</div>
@@ -244,7 +243,7 @@ function wealthHubHtml(rows) {
       ${segs.length ? `<div class="wh-pie" onpointerleave="wealthDonutFocus(null)">${wealthDonutSvg(segs)}</div>` : ''}
       <div class="wh-figs">
         <div class="eyebrow">Net worth</div>
-        <div class="big-number">${fmtMoney(nw)}</div>
+        <button class="big-number wh-nw" onclick="setWealthTab('assets');document.querySelector('.wealth-top')?.scrollIntoView({behavior:'smooth',block:'start'})" title="Net worth over time and what it's made of">${fmtMoney(nw)}</button>
         <button class="ov-bank" onclick="goPage('accounts')"><b>${fmtMoney(bank)}</b> in the bank</button>
         ${ui.wealthFocus != null && segs[ui.wealthFocus] ? `<div class="wh-focus"><span class="donut-swatch" style="background:${segs[ui.wealthFocus].color};"></span>${escHtml(segs[ui.wealthFocus].label)} · <b>${fmtMoney(segs[ui.wealthFocus].value)}</b> · ${(segs[ui.wealthFocus].value / (segs.reduce((t, x) => t + x.value, 0) || 1) * 100).toFixed(1)}%</div>` : `<div class="wh-focus dim">Point at the pie to read a slice</div>`}
       </div>

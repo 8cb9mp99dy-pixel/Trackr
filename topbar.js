@@ -125,8 +125,32 @@ function confirmAccountBalance(id) {
   save(); render();
 }
 
-function topbarHtml() {
+/* Phone (overhaul, 19 Dec 2026: "too many buttons at the top"): the bar keeps Action required, the
+   eye, ⋯ and + Add; Search, the PDF report and light / dark sit in the ⋯ menu. Share was removed. */
+function topbarMenuHtml() {
+  if (!ui.tbMenu) return '';
+  const dark = typeof appearanceDark === 'function' ? appearanceDark() : true;
+  const item = (icon, label, js) => `<button onclick="ui.tbMenu=false;${js}">${ic(icon, 18)}<span>${label}</span></button>`;
+  return `<div class="tb-menu" role="menu" onclick="event.stopPropagation()">
+    ${typeof openPalette === 'function' ? item('search', 'Search', 'render();openPalette()') : ''}
+    ${item('file', 'PDF report', 'render();downloadReportPdf()')}
+    ${typeof toggleAppearance === 'function' ? item(dark ? 'sun' : 'moon', dark ? 'Light mode' : 'Dark mode', 'toggleAppearance(this)') : ''}
+    ${item('settings', 'Settings', "goPage('settings')")}
+  </div>`;
+}
+document.addEventListener('click', () => { if (ui.tbMenu) { ui.tbMenu = false; render(); } });
+/* The count on the top bar: actionItems() walks every transaction, X-ray, fees and the month
+   close, and the bar is drawn at every redraw. Kept for 20 s or until the data changes (19 Dec 2026). */
+let attentionCache = null;
+function attentionCount() {
+  const key = [data.updatedAt, todayYmd(), (data.budgetTransactions || []).length, typeof syncStatusState === 'function' ? syncStatusState() : ''].join('|');
+  if (attentionCache && attentionCache.key === key && Date.now() - attentionCache.at < 20000) return attentionCache.n;
   const n = actionItems().attention.length;
+  attentionCache = { key, at: Date.now(), n };
+  return n;
+}
+function topbarHtml() {
+  const n = attentionCount();
   const unread = typeof notifyUnreadCount === 'function' ? notifyUnreadCount() : 0;
   const hidden = privacyOn();
   return `
@@ -136,13 +160,14 @@ function topbarHtml() {
           : unread ? `<button class="tb-action tb-notes" onclick="openActionRequired('notes')" title="New notifications">${ic('bell', 16)}<span>Notifications</span><b>${unread}</b></button>` : ''}
       </div>
       <div class="topbar-right">
-        ${typeof openPalette === 'function' ? `<button class="tb-btn" onclick="openPalette()" title="Jump to… (⌘K)" aria-label="Search">${ic('search', 18)}</button>` : ''}
-        <button class="tb-btn" onclick="shareReport()" title="Share a PDF report" aria-label="Share">${ic('share', 18)}</button>
-        <button class="tb-btn" onclick="downloadReportPdf()" title="Download a PDF report" aria-label="PDF report">${ic('file', 18)}</button>
-        ${typeof appearanceButtonHtml === 'function' ? appearanceButtonHtml() : ''}
+        ${typeof openPalette === 'function' ? `<button class="tb-btn tb-wide" onclick="openPalette()" title="Jump to… (⌘K)" aria-label="Search">${ic('search', 18)}</button>` : ''}
+        <button class="tb-btn tb-wide" onclick="downloadReportPdf()" title="Download a PDF report" aria-label="PDF report">${ic('file', 18)}</button>
+        ${typeof appearanceButtonHtml === 'function' ? appearanceButtonHtml().replace('class="tb-btn"', 'class="tb-btn tb-wide"') : ''}
+        <button class="tb-btn tb-narrow ${ui.tbMenu ? 'on' : ''}" onclick="event.stopPropagation();ui.tbMenu=!ui.tbMenu;render()" aria-label="More" aria-expanded="${!!ui.tbMenu}">${ic('dots', 18)}</button>
         <button class="tb-btn ${hidden ? 'on' : ''}" onclick="togglePrivacy()" title="${hidden ? 'Show the amounts' : 'Hide every amount'} (this device only)" aria-label="${hidden ? 'Show amounts' : 'Hide amounts'}">${ic(hidden ? 'eyeOff' : 'eye', 18)}</button>
         <button class="btn primary tb-add" onclick="openAddMenu()">${ic('plus', 16)}<span>Add</span></button>
       </div>
+      ${topbarMenuHtml()}
     </div>`;
 }
 

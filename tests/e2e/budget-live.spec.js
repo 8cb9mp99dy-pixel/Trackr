@@ -144,7 +144,7 @@ test('categories: drag into order, rename in place (Escape cancels)', async ({ p
 
 test('tap a category on the chart: the list shows it only; the chip takes it off', async ({ page }) => {
   const errors = await openApp(page, { classicBudget: true });
-  await page.evaluate(() => { localStorage.setItem('trackr-budget-charts', '1'); localStorage.setItem('trackr-cat-fold', '1'); goPage('budget'); render(); });
+  await page.evaluate(() => { layoutStore().collapsed['budget:charts'] = false; layoutStore().collapsed['budget:categories'] = false; goPage('budget'); render(); });
   await page.locator('.donut-legend-row', { hasText: 'Food & Groceries' }).click();
   await expect(page.locator('.bl-filter')).toContainText('Food & Groceries');
   const ids = await page.locator('.tx-row').evaluateAll(els => els.map(e => e.dataset.tx));

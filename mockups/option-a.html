@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Trackr option A: calm header and tab bar</title>
+<meta name="claude:search" content="A clickable phone mockup of a personal finance app: a calm header with two buttons, a bottom tab bar with a central add button, a Wealth page with segmented tabs, folding sections and a Home you can reorder. Invented sample data. Dark by default with a light theme.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="kit.css">
+<style>
+  .tb { display: flex; align-items: center; gap: 10px; height: 44px; }
+  .tb h1 { flex: 1; font-size: 19px; margin: 0; }
+  .tb .ib { position: relative; }
+  .tb .ib .badge { position: absolute; top: 3px; right: 1px; transform: scale(.85); }
+  .tabbar .add { flex: none; width: 52px; height: 52px; margin: -2px 6px 0; border-radius: 50%; background: var(--ink); color: var(--bg); display: grid; place-items: center; align-self: center; }
+  .tabbar .add svg { width: 26px; height: 26px; }
+  .wsticky { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 0 0 10px; }
+  .fold-h { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 2px 2px 8px; font-weight: 600; font-size: 14px; color: var(--dim); }
+  .edit-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .edit-row:first-child { border-top: 0; }
+  .edit-row .grow { flex: 1; }
+  .switch { width: 46px; height: 28px; border-radius: 14px; background: var(--line2); position: relative; flex: none; transition: background .2s; }
+  .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--bg); transition: transform .2s; }
+  .switch.on { background: var(--pos); } .switch.on::after { transform: translateX(18px); }
+  .needs { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); width: 100%; text-align: left; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="device" id="dev">
+    <div class="status"><span>9:41</span><span>5G</span></div>
+    <div class="app">
+      <header class="topbar" id="top">
+        <div class="tb">
+          <img class="logo" src="icon-48.png" alt="">
+          <h1 id="title">Home</h1>
+          <button class="icon-btn" id="eye" aria-label="Hide amounts"></button>
+          <button class="icon-btn ib" id="more" aria-label="More"></button>
+        </div>
+      </header>
+      <main class="scroller" id="sc"><div class="page" id="page"></div></main>
+      <nav class="tabbar" id="tabs"></nav>
+      <div class="menu" id="menu"></div>
+    </div>
+  </div>
+  <p class="stage-note"><b>Option A · calm header + tab bar.</b> Two buttons at the top (eye, ⋯), a tab bar with + in the middle, Wealth in segments, folding sections, "Edit Home". Tap anything. <a href="index.html">All options</a></p>
+</div>
+<script src="kit.js"></script>
+<script src="sections.js"></script>
+<script>
+{
+  const dev = document.getElementById('dev'), page = document.getElementById('page'), sc = document.getElementById('sc');
+  K.mount(dev);
+  const st = { tab: 'home', wseg: 'overview', order: ['networth', 'month', 'where', 'goals', 'recent'], hidden: {}, folded: {} };
+  try { Object.assign(st, JSON.parse(localStorage.getItem('trackr-mock-a') || '{}')); } catch (e) {}
+  const keep = () => { try { localStorage.setItem('trackr-mock-a', JSON.stringify({ order: st.order, hidden: st.hidden, folded: st.folded })); } catch (e) {} };
+  const TABS = [['home', 'Home', 'home'], ['budget', 'Budget', 'budget'], ['add'], ['wealth', 'Wealth', 'wealth'], ['plan', 'Plan', 'plan']];
+  const NAMES = { networth: 'Net worth', month: 'This month', where: 'Where it went', goals: 'Goals and emergency savings', recent: 'Recent' };
+  const SEC = { networth: S.networth, month: S.month, where: S.where, goals: S.goals, recent: () => S.recent(5) };
+
+  function folding(sec) {
+    const f = st.folded[sec.id];
+    return Object.assign({}, sec, { html: `<div class="${f ? 'folded' : ''}"><button class="fold-h fold-btn" data-fold="${sec.id}" aria-expanded="${!f}"><span>${NAMES[sec.id] || sec.title}</span>${K.ic('down', 18)}</button><div class="fold-body">${sec.html}</div></div>` });
+  }
+  function home() {
+    const secs = st.order.filter(id => !st.hidden[id]).map(id => folding(SEC[id]()));
+    S.render(page, secs);
+    page.insertAdjacentHTML('afterbegin', `<button class="needs tap" data-open="action:"><span class="badge">2</span><span style="flex:1">2 things need you</span>${K.ic('chev', 16)}</button>`);
+    page.insertAdjacentHTML('beforeend', `<button class="btn" id="edit-home" style="justify-self:center">${K.ic('sliders', 16)} Edit Home</button>`);
+  }
+  function wealth() {
+    const segs = [['overview', 'Overview'], ['investments', 'Investments'], ['cash', 'Cash'], ['debts', 'Debts']];
+    const body = st.wseg === 'overview' ? [S.networth({ compact: true, h: 120 }), S.alloc()] : st.wseg === 'investments' ? [S.brokers(), S.positions()] : st.wseg === 'cash' ? [S.cash()] : [S.debts()];
+    S.render(page, body);
+    page.insertAdjacentHTML('afterbegin', `<div class="wsticky"><div class="seg" role="tablist">${segs.map(([k, l]) => `<button role="tab" class="${st.wseg === k ? 'on' : ''}" data-wseg="${k}">${l}</button>`).join('')}</div></div>`);
+  }
+  function draw() {
+    document.getElementById('title').textContent = { home: 'Home', budget: 'Budget', wealth: 'Wealth', plan: 'Plan' }[st.tab];
+    document.getElementById('eye').innerHTML = K.ic(K.hidden ? 'eyeOff' : 'eye');
+    document.getElementById('more').innerHTML = K.ic('more') + '<span class="badge">2</span>';
+    document.getElementById('tabs').innerHTML = TABS.map(([k, l, i]) => k === 'add' ? `<button class="add" data-open="add:" aria-label="Add">${K.ic('plus')}</button>` : `<button class="${st.tab === k ? 'on' : ''}" data-tab="${k}">${K.ic(i)}<span>${l}</span></button>`).join('');
+    document.getElementById('menu').innerHTML = [['search', 'Search'], ['file', 'PDF report'], ['moon', 'Light / dark'], ['bell', 'Needs you · 2'], ['settings', 'Settings']].map(([i, l]) => `<button data-menu="${i}">${K.ic(i)}${l}</button>`).join('');
+    if (st.tab === 'home') home();
+    else if (st.tab === 'wealth') wealth();
+    else S.render(page, [st.tab === 'budget' ? S.budget() : S.plan()]);
+  }
+  K.refresh = draw;
+  function editHome() {
+    const rows = () => st.order.map((id, i) => `<div class="edit-row"><span class="faint">${K.ic('grip', 18)}</span><span class="grow">${NAMES[id]}</span>
+      <button class="icon-btn" data-mv="${i},-1" aria-label="Move up" ${i ? '' : 'disabled style="opacity:.3"'}>${K.ic('back', 18).replace('d="M15 6l-6 6 6 6"', 'd="M6 15l6-6 6 6"')}</button>
+      <button class="icon-btn" data-mv="${i},1" aria-label="Move down" ${i < st.order.length - 1 ? '' : 'disabled style="opacity:.3"'}>${K.ic('down', 18)}</button>
+      <button class="switch ${st.hidden[id] ? '' : 'on'}" data-hide="${id}" role="switch" aria-checked="${!st.hidden[id]}" aria-label="Show ${NAMES[id]}"></button></div>`).join('');
+    K.sheet('Edit Home', `<p class="dim" style="margin:0">Show, hide and order what's on Home. Kept with your data, so the iPhone and the Mac show the same.</p><div class="card" style="padding:2px 14px" id="er">${rows()}</div>`, body => {
+      body.addEventListener('click', ev => {
+        const mv = ev.target.closest('[data-mv]'), hd = ev.target.closest('[data-hide]');
+        if (mv) { const [i, d] = mv.dataset.mv.split(',').map(Number); const j = i + d; [st.order[i], st.order[j]] = [st.order[j], st.order[i]]; }
+        else if (hd) st.hidden[hd.dataset.hide] = !st.hidden[hd.dataset.hide];
+        else return;
+        keep(); body.querySelector('#er').innerHTML = rows(); draw();
+      });
+    });
+  }
+  dev.addEventListener('click', ev => {
+    const t = ev.target;
+    const tab = t.closest('[data-tab]'); if (tab) { st.tab = tab.dataset.tab; sc.scrollTop = 0; draw(); return; }
+    const ws = t.closest('[data-wseg]'); if (ws) { st.wseg = ws.dataset.wseg; draw(); return; }
+    const fold = t.closest('[data-fold]'); if (fold) { const id = fold.dataset.fold; st.folded[id] = !st.folded[id]; keep(); fold.parentElement.classList.toggle('folded', st.folded[id]); fold.setAttribute('aria-expanded', !st.folded[id]); return; }
+    if (t.closest('#edit-home')) return editHome();
+    if (t.closest('#eye')) return K.toggleEye();
+    const menu = document.getElementById('menu');
+    if (t.closest('#more')) { menu.classList.toggle('on'); return; }
+    const m = t.closest('[data-menu]');
+    if (m) { menu.classList.remove('on'); const k = m.dataset.menu; if (k === 'moon') K.toggleTheme(); else if (k === 'bell') K.open('action:'); else K.toast(k === 'search' ? 'Search: jump to any page, account or transaction.' : k === 'file' ? 'PDF report: built on the device (no Share button any more).' : 'Settings open here.'); return; }
+    if (!t.closest('#menu')) menu.classList.remove('on');
+  });
+  sc.addEventListener('scroll', () => document.getElementById('top').classList.toggle('scrolled', sc.scrollTop > 4), { passive: true });
+  draw();
+}
+</script>
+</body>
+</html>

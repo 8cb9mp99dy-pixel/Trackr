@@ -490,3 +490,39 @@ html[data-mode="dark"] .brand-mark, html:not([data-mode]) .brand-mark { box-shad
 @media (prefers-reduced-motion: reduce) {
   .tx-row:active, .bg-envrow:active, .b2-nums button:active, .b2-tool:active, .ov-leg:active, .ws-btn:active, .nw-li:active, .nw-sp:active, .wl-chart:active, .bg-day:active, .bg-split button:active, .chip:active, .link-btn:active { transform: none; }
 }
+
+/* ---------- Overhaul (19 Dec 2026): opaque bars, a tidy phone top bar ----------
+   "A white gradient/blur sits over the content under the top bar or above the bottom bar": the
+   bars are now the page's own colour (light and dark), with a hairline, no blur, so nothing
+   fades or smears behind them; the safe areas keep the same colour. On a phone the top bar keeps
+   Action required, ⋯ (Search, PDF report, light / dark, Settings), the eye and + Add. */
+.topbar, html[data-mode="dark"] .topbar { background: var(--fx-bg); -webkit-backdrop-filter: none; backdrop-filter: none; border-bottom: 1px solid var(--fx-line); }
+@media (max-width: 640px) {
+  .sidebar, html[data-mode="dark"] .sidebar { background: var(--fx-bg); -webkit-backdrop-filter: none; backdrop-filter: none; border-top: 1px solid var(--fx-line); }
+}
+.tb-narrow { display: none; }
+@media (max-width: 640px) { .tb-wide { display: none; } .tb-narrow { display: inline-flex; } }
+.tb-menu { position: absolute; right: 14px; top: calc(100% + 6px); min-width: 220px; z-index: 40; background: var(--fx-paper); border: 1px solid var(--fx-line); border-radius: var(--radius-lg); padding: 6px; box-shadow: var(--fx-shadow); animation: tbMenuIn .14s var(--ease-out, ease-out); transform-origin: top right; }
+.tb-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 10px; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; border-radius: var(--radius-md); cursor: pointer; text-align: left; }
+.tb-menu button:hover, .tb-menu button:active { background: var(--fx-fill); }
+.tb-menu svg { opacity: .65; }
+@keyframes tbMenuIn { from { opacity: 0; transform: scale(.97) translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .tb-menu { animation: none; } }
+
+/* Home: one column of sections you fold, hide and order (home-layout.js). */
+.ov2.ov2-one { grid-template-columns: minmax(0, 1fr); max-width: 880px; }
+.hs-h { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 2px 2px 8px; border: 0; background: none; color: var(--fx-ink); opacity: .62; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.hs-h svg { transition: transform .2s var(--ease-out, ease-out); }
+.hs.folded .hs-h svg { transform: rotate(-90deg); }
+.hs.folded .hs-b { display: none; }
+.hs-b > .card, .hs-b > .ov-hero, .hs-b > .ov-month { margin-bottom: 0; }
+.hs-edit { align-self: center; }
+.hl-row { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--fx-line); }
+.hl-row:first-child { border-top: 0; }
+.hl-row .hl-name { flex: 1; }
+.hl-row .hl-name.off { opacity: .45; }
+@media (prefers-reduced-motion: reduce) { .hs-h svg { transition: none; } }
+button.chip { font: inherit; color: inherit; cursor: pointer; }
+.wh-nw { border: 0; background: none; color: inherit; padding: 0; text-align: left; cursor: pointer; font-family: inherit; display: block; }
+.taptip { position: fixed; left: 0; top: 0; z-index: 400; padding: 7px 10px; border-radius: var(--radius-md); background: var(--fx-ink); color: var(--fx-bg); font-size: 13px; line-height: 1.35; pointer-events: none; opacity: 0; transition: opacity .15s; }
+.taptip.on { opacity: 1; }

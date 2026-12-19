@@ -127,3 +127,30 @@ if (typeof module !== 'undefined' && module.exports) {
     e.target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
   });
 }
+
+/* On a phone, a value kept only in a title (bars, split bars, calendar marks, chart slices) shows
+   in a small bubble when tapped: iPhone never shows titles (overhaul, 19 Dec 2026, "charts get
+   tooltips on tap"). Not for buttons and links: they act. */
+if (typeof document !== 'undefined' && typeof module === 'undefined') {
+  (function () {
+    let tip = null, timer = 0;
+    const acts = el => el.closest('button, a, input, select, textarea, label, [onclick]');
+    document.addEventListener('pointerup', e => {
+      if (e.pointerType === 'mouse' || !e.target || !e.target.closest) return;
+      let text = '', el = e.target;
+      const svgTitle = el.closest('svg') && Array.from(el.children || []).find(c => c.tagName && c.tagName.toLowerCase() === 'title');
+      if (svgTitle) text = svgTitle.textContent;
+      else { const h = el.closest('[title]'); if (h && !acts(h)) { el = h; text = h.getAttribute('title'); } }
+      if (!text || text.length > 200 || acts(el)) { if (tip) tip.classList.remove('on'); return; }
+      if (!tip) { tip = document.createElement('div'); tip.className = 'taptip'; tip.setAttribute('role', 'status'); document.body.appendChild(tip); }
+      tip.textContent = text;
+      const w = Math.min(260, innerWidth - 16);
+      tip.style.maxWidth = w + 'px';
+      const x = Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, e.clientX - tip.offsetWidth / 2)), y = Math.max(8, e.clientY - tip.offsetHeight - 14);
+      tip.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+      tip.classList.add('on');
+      clearTimeout(timer); timer = setTimeout(() => tip.classList.remove('on'), 2600);
+    }, { passive: true });
+    addEventListener('scroll', () => { if (tip) tip.classList.remove('on'); }, { passive: true, capture: true });
+  })();
+}

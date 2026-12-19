@@ -52,7 +52,10 @@ if (typeof module !== 'undefined' && module.exports) {
     const r = RANGES.find(x => x[0] === key) || RANGES[1];
     return r[1] ? dateToYmd(new Date(appToday().getTime() - r[1] * 864e5)) : '0000';
   }
-  const anim = () => !(typeof motionReduced === 'function' && motionReduced());
+  // Smoothness (overhaul, 19 Dec 2026): the charts animate when you arrive on Home, not again at
+  // every redraw (sync, prices, a period tap): Home already on screen = no replay.
+  const anim = () => !(typeof motionReduced === 'function' && motionReduced()) && !document.querySelector('.ov-hero');
+  let hover = null; // the drawn line, read by ovChartHover (no recompute on every pointer move)
 
   window.overviewHeroHtml = function () {
     const range = ui.ovRange || '3M';
@@ -60,6 +63,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const pts = all.filter(p => p.date >= from);
     const ch = rangeChange(all, from);
     const sp = sparkPaths(pts.map(p => p.v), W, H, 6, pts.map(p => dayMs(p.date)));
+    hover = sp ? { pts, sp } : null;
     const up = !ch || ch.abs >= 0;
     const nw = netWorthTotal();
     // What it's made of.
@@ -79,7 +83,7 @@ if (typeof module !== 'undefined' && module.exports) {
         <div class="ov-top-r"><div class="seg-row" style="margin:0;" role="group" aria-label="Period">${RANGES.map(([k]) => `<button class="seg ${range === k ? 'on' : ''}" onclick="ui.ovRange='${k}';render()">${k}</button>`).join('')}</div>
           ${sp ? `<button class="link-btn ov-big-btn" onclick="ui.ovChartBig=!ui.ovChartBig;render()" aria-pressed="${ui.ovChartBig ? 'true' : 'false'}">${ic(ui.ovChartBig ? 'chevronUp' : 'maximize', 14)} ${ui.ovChartBig ? 'Smaller chart' : 'Full chart'}</button>` : ''}</div>
       </div>
-      ${sp ? `<div class="ov-chart ${ui.ovChartBig ? 'big' : ''}" onpointermove="ovChartHover(event)" onpointerleave="ovChartHover(null)" data-n="${pts.length}">
+      ${sp ? `<div class="ov-chart ${ui.ovChartBig ? 'big' : ''}" onpointerdown="ovChartHover(event)" onpointermove="ovChartHover(event)" onpointerleave="if(event.pointerType==='mouse')ovChartHover(null)" data-n="${pts.length}">
           <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="Net worth over the period">
             <defs><linearGradient id="ovg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${up ? 'var(--positive)' : 'var(--negative)'}" stop-opacity=".22"/><stop offset="1" stop-color="${up ? 'var(--positive)' : 'var(--negative)'}" stop-opacity="0"/></linearGradient></defs>
             <path class="ov-area" d="${sp.area}" fill="url(#ovg)"/>
@@ -96,8 +100,8 @@ if (typeof module !== 'undefined' && module.exports) {
     const box = document.querySelector('.ov-chart'); if (!box) return;
     const dot = box.querySelector('.ov-dot'), tip = box.querySelector('.ov-tip'), cross = box.querySelector('.ov-x');
     if (!e) { dot.hidden = tip.hidden = true; if (cross) cross.hidden = true; return; }
-    const pts = nwPoints().filter(p => p.date >= rangeFrom(ui.ovRange || '3M'));
-    const sp = sparkPaths(pts.map(p => p.v), W, H, 6, pts.map(p => dayMs(p.date))); if (!sp) return;
+    if (!hover) return;
+    const { pts, sp } = hover;
     const r = box.getBoundingClientRect();
     // The saved day nearest to the pointer (points are placed by date).
     const px = (e.clientX - r.left) / r.width * W;
@@ -124,8 +128,8 @@ if (typeof module !== 'undefined' && module.exports) {
       <div class="row-flex" style="margin-bottom:12px;"><div class="eyebrow" style="margin:0;">${escHtml(monthLabel(now))}</div><button class="link-btn" onclick="goPage('budget')">Budget ${ic('chevronRight', 14)}</button></div>
       <div class="ov-m-grid">
         <div class="ov-m-bars">
-          <div class="ov-m-row"><span>Came in</span><b class="positive">${fmtMoney(inc)}</b><div class="ov-track"><i class="in" style="--w:${(inc / big * 100).toFixed(1)}%"></i></div></div>
-          <div class="ov-m-row"><span>Went out</span><b class="negative">${fmtMoney(out)}</b><div class="ov-track"><i class="out" style="--w:${(out / big * 100).toFixed(1)}%"></i></div></div>
+          <div class="ov-m-row drill" onclick="ui.budgetMonth=new Date(${now.getFullYear()},${now.getMonth()},1);drillMonth('in')"><span>Came in</span><b class="positive">${fmtMoney(inc)}</b><div class="ov-track"><i class="in" style="--w:${(inc / big * 100).toFixed(1)}%"></i></div></div>
+          <div class="ov-m-row drill" onclick="ui.budgetMonth=new Date(${now.getFullYear()},${now.getMonth()},1);drillMonth('out')"><span>Went out</span><b class="negative">${fmtMoney(out)}</b><div class="ov-track"><i class="out" style="--w:${(out / big * 100).toFixed(1)}%"></i></div></div>
           <div class="ov-m-bal">Left this month <b class="${bal >= 0 ? 'positive' : 'negative'}">${signed(bal)}</b></div>
         </div>
         <div class="ov-ring" title="Share of this month's income you kept">

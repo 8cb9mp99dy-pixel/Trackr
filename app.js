@@ -1005,7 +1005,7 @@ function syncNow(opts) {
       if (opts && opts.throwErrors) throw e;
     } finally {
       syncRunning = null;
-      if ((syncStatusState() !== beforeState || syncIsPending() !== beforePending) && !syncUserIsEditing()) render();
+      if ((syncStatusState() !== beforeState || syncIsPending() !== beforePending) && !syncUserIsEditing()) renderWhenIdle(); // a background redraw (19 Dec 2026)
     }
   })();
   return syncRunning;
@@ -2474,9 +2474,25 @@ function lineChartHover(ev, id) {
 /* For updates that arrive by themselves (prices, exchange rates…): never redraw while you're typing
    or a window is open — a redraw rebuilds the form and loses what you typed. The update is shown
    as soon as you close the window or leave the field. */
+/* Smoothness (overhaul, 19 Dec 2026): several updates arriving together (prices, rates, sync…)
+   make one redraw in the next frame, and none while the page is scrolling (it waits until the
+   scroll stops), so a redraw never lands mid-scroll. */
+// Only the page's own scroll counts (a strip or a ticker scrolling sideways doesn't), and it never
+// waits more than 1.2 s.
+let renderIdleQueued = false, lastScrollAt = 0;
+addEventListener('scroll', () => { lastScrollAt = performance.now(); }, { passive: true }); // a clock that always runs
 function renderWhenIdle() {
   if (typeof syncUserIsEditing === 'function' && syncUserIsEditing()) { ui.renderDeferred = true; return; }
-  render();
+  if (renderIdleQueued) return;
+  renderIdleQueued = true;
+  const since = performance.now();
+  const go = () => {
+    if (performance.now() - lastScrollAt < 300 && performance.now() - since < 1200) { setTimeout(go, 150); return; }
+    renderIdleQueued = false;
+    if (typeof syncUserIsEditing === 'function' && syncUserIsEditing()) { ui.renderDeferred = true; return; }
+    render();
+  };
+  requestAnimationFrame(go);
 }
 document.addEventListener('focusout', () => setTimeout(() => {
   if (ui.renderDeferred && !syncUserIsEditing()) render();
@@ -2489,7 +2505,9 @@ function syncVisualViewport() {
   root.style.setProperty('--vv-h', vv.height + 'px');
   root.style.setProperty('--vv-top', vv.offsetTop + 'px');
 }
-if (window.visualViewport) { visualViewport.addEventListener('resize', syncVisualViewport); visualViewport.addEventListener('scroll', syncVisualViewport); syncVisualViewport(); }
+let vvQueued = false;
+const vvSoon = () => { if (vvQueued) return; vvQueued = true; requestAnimationFrame(() => { vvQueued = false; syncVisualViewport(); }); };
+if (window.visualViewport) { visualViewport.addEventListener('resize', vvSoon, { passive: true }); visualViewport.addEventListener('scroll', vvSoon, { passive: true }); syncVisualViewport(); }
 /* A redraw rebuilds the whole screen. So that it never throws you back to the top, it keeps
    where you were: the page's scroll, the scroll inside a window or a list, and the field you were
    typing in (with the cursor), as long as you're still on the same page and window. A page change
@@ -2569,6 +2587,7 @@ function render() {
   if (window.__quietBatch) return;
   if (renderShouldWait()) return;
   ui.renderDeferred = false;
+  window.__lineCharts = {}; // the charts drawn below register again (it used to grow at every redraw)
   const app = document.getElementById('app');
   // The live price bar keeps scrolling through redraws: the same bar (same holdings) is put back.
   const keepTicker = app && app.querySelector('.ticker');
@@ -2705,14 +2724,18 @@ function goPage(page) { ui.page = page; ui.modal = null; ui.txSelect = null; if 
    it's kept on this device only — it used to be part of the synced data, which hid the amounts
    on every device at once and sent a sync each time. */
 const PRIVACY_KEY = 'trackr-privacy';
+let privacyCache; // read once (every amount drawn asks); cleared when the eye changes (19 Dec 2026)
 function privacyOn() {
+  if (privacyCache !== undefined && privacyCache !== null) return privacyCache;
   let v = null;
   try { v = localStorage.getItem(PRIVACY_KEY); } catch (e) {}
+  if (v !== null) { privacyCache = v === '1'; return privacyCache; }
   if (v === null) return !!(data && data.settings && data.settings.privacyMode);
   return v === '1';
 }
 function togglePrivacy() {
   try { localStorage.setItem(PRIVACY_KEY, privacyOn() ? '0' : '1'); } catch (e) {}
+  privacyCache = null;
   render();
 }
 /* Security (6 Dec 2026): amounts hide by themselves when you leave the app (this device only). */
@@ -2722,6 +2745,7 @@ function togglePrivacyOnLeave() { try { localStorage.setItem(PRIVACY_LEAVE_KEY, 
 function privacyHideOnLeave() {
   if (!privacyOnLeave() || privacyOn()) return;
   try { localStorage.setItem(PRIVACY_KEY, '1'); } catch (e) {}
+  privacyCache = null;
   // Drawn at once (not when idle): the app switcher takes its picture now.
   try { render(); } catch (e) {}
 }
@@ -2756,7 +2780,7 @@ function renderDashboard() {
   const netWorth = netWorthTotal();
 
   const accountChips = data.accounts.filter(a => a.visibleInTotals).slice().sort((a, b) => toEUR(accountTotal(b), b.currency) - toEUR(accountTotal(a), a.currency)).map(a => `
-    <span class="chip">${accountIconHtml(a, 16)} ${escHtml(a.name)} <span class="${accountTotal(a) >= 0 ? 'positive' : 'negative'}">${fmtMoney(accountTotal(a), a.currency)}</span></span>
+    <button class="chip" onclick="${typeof openStatement === 'function' && typeof balancesFromTx === 'function' && balancesFromTx() ? `openStatement('acc:${a.id}')` : `goPage('accounts')`}">${accountIconHtml(a, 16)} ${escHtml(a.name)} <span class="${accountTotal(a) >= 0 ? 'positive' : 'negative'}">${fmtMoney(accountTotal(a), a.currency)}</span></button>
   `).join('');
 
   const income = monthIncome(now), expenses = monthExpenses(now), balance = income - expenses;
@@ -2802,21 +2826,18 @@ function renderDashboard() {
       </div>
     </div>
 
-    ${typeof liveTickerHtml === 'function' ? liveTickerHtml() : ''}
-    ${recapBannerHtml()}
-    ${typeof weekSummaryBannerHtml === 'function' ? weekSummaryBannerHtml() : ''}
-    ${typeof insightsHtml === 'function' ? insightsHtml() : ''}
-    ${typeof overviewHeroHtml === 'function' ? `<div class="ov2">
-      <div class="ov2-main">
-        ${overviewHeroHtml()}
-        ${typeof overviewTilesHtml === 'function' ? overviewTilesHtml() : ''}
-        ${typeof newsCardHtml === 'function' ? newsCardHtml('both', { title: 'News', max: 10, layout: 'strip', cls: 'ov2-phone-only' }) : ''}
-        ${(() => { let h = ''; runHooks('__overviewCards', f => { h += f() || ''; }); return h; })()}
-        ${overviewMonthHtml()}
-        ${typeof overviewRecentHtml === 'function' ? overviewRecentHtml() : ''}
-        ${accountChips ? `<div class="chip-scroll ov-accounts" tabindex="0" role="group" aria-label="Your accounts">${accountChips}</div>` : ''}
-      </div>
-      ${typeof newsCardHtml === 'function' ? `<aside class="ov2-side">${newsCardHtml('both', { title: 'News', max: 9, cls: 'ov2-wide-only' })}</aside>` : ''}
+    ${typeof overviewHeroHtml === 'function' && typeof homeLayoutHtml === 'function' ? `<div class="ov2 ov2-one">
+      <div class="ov2-main">${homeLayoutHtml({
+        // One column you fold, hide and order (home-layout.js, 19 Dec 2026). News left Home.
+        ticker: typeof liveTickerHtml === 'function' ? liveTickerHtml() : '',
+        notes: `${recapBannerHtml()}${typeof weekSummaryBannerHtml === 'function' ? weekSummaryBannerHtml() : ''}${typeof insightsHtml === 'function' ? insightsHtml() : ''}`,
+        networth: overviewHeroHtml(),
+        tiles: typeof overviewTilesHtml === 'function' ? overviewTilesHtml() : '',
+        extras: (() => { let h = ''; runHooks('__overviewCards', f => { h += f() || ''; }); return h; })(),
+        month: overviewMonthHtml(),
+        recent: typeof overviewRecentHtml === 'function' ? overviewRecentHtml() : '',
+        accounts: accountChips ? `<div class="chip-scroll ov-accounts" tabindex="0" role="group" aria-label="Your accounts">${accountChips}</div>` : '',
+      })}</div>
     </div>` : `${classicNetWorthCard}${classicMonthCards}`}
 
   </div>`;
@@ -3019,11 +3040,11 @@ function accountCardHtml(acc) {
         <button class="icon-btn-round" style="width:32px;height:32px;background:none;border:none;" onclick="deleteAccount('${acc.id}')" aria-label="Delete">${ic('trash')}</button>
       </div>
     </div>
-    ${(acc.pockets || []).length ? `<div class="acc-split">
+    ${(acc.pockets || []).length ? `<div class="acc-split ${typeof openStatement === 'function' && balancesFromTx() ? 'drill' : ''}" ${typeof openStatement === 'function' && balancesFromTx() ? `onclick="openStatement('acc:${acc.id}')" title="Every move and the balance after it"` : ''}>
       <div><div class="eyebrow">${escHtml(mainBalanceName(acc))}</div><div class="v">${fmtMoney(acc.balance, acc.currency)}</div></div>
       <div><div class="eyebrow">In pockets</div><div class="v pk">${fmtMoney(pocketsTot, acc.currency)}</div></div>
       <div><div class="eyebrow">Total</div><div class="v">${fmtMoney(accountTotal(acc), acc.currency)}</div></div>
-    </div>` : `<div style="margin-top:14px;"><div class="eyebrow">Balance</div><div style="font-weight:700;font-size:17px;">${fmtMoney(acc.balance, acc.currency)}</div></div>`}
+    </div>` : `<div style="margin-top:14px;" ${typeof openStatement === 'function' && balancesFromTx() ? `class="drill" onclick="openStatement('acc:${acc.id}')" title="Every move and the balance after it"` : ''}><div class="eyebrow">Balance</div><div style="font-weight:700;font-size:17px;">${fmtMoney(acc.balance, acc.currency)}</div></div>`}
     ${expanded ? accountExpandedHtml(acc) : ''}
   </div>`;
 }
@@ -4011,7 +4032,7 @@ function investedCardHtml(monthDate) {
       <div class="row-flex" style="align-items:flex-end;gap:24px;">
         <div class="inv-fade" style="min-width:0;">
           <div class="eyebrow">Invested · ${monthLabel(monthDate)}</div>
-          <div id="inv-num" style="font-size:30px;font-weight:700;letter-spacing:-.02em;line-height:1.15;">${fmtMoney(anim ? 0 : cur.net)}</div>
+          <div id="inv-num" class="drill" onclick="drillMonth('invested')" style="font-size:30px;font-weight:700;letter-spacing:-.02em;line-height:1.15;">${fmtMoney(anim ? 0 : cur.net)}</div>
           <div style="font-size:12px;opacity:.65;margin-top:2px;">${caption}</div>
         </div>
         <div class="inv-bars">

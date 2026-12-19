@@ -3,11 +3,13 @@
 const { test, expect } = require('@playwright/test');
 const { openApp } = require('./helpers');
 
-test('dark mode: switch, reload, settings, colours', async ({ page }) => {
+test('dark mode: switch, reload, settings, colours', async ({ page }, info) => {
   const errors = await openApp(page);
   const mode = () => page.evaluate(() => document.documentElement.getAttribute('data-mode'));
   expect(await mode()).toBe('dark');
-  await page.getByRole('button', { name: 'Switch to light mode' }).click();
+  // On a phone the switch is in the top bar's ⋯ menu (19 Dec 2026).
+  if (info.project.name === 'phone') { await page.locator('.topbar [aria-label="More"]').click(); await page.locator('.tb-menu').getByText('Light mode').click(); }
+  else await page.getByRole('button', { name: 'Switch to light mode' }).click();
   await expect.poll(mode).toBe(null);
   await expect(page.locator('.fx-wipe')).toHaveCount(0);
   // Kept on this device, set before the first frame.
@@ -15,7 +17,8 @@ test('dark mode: switch, reload, settings, colours', async ({ page }) => {
   await page.waitForFunction(() => document.querySelector('.main .page'));
   expect(await mode()).toBe(null);
   expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(255, 255, 255)');
-  await page.getByRole('button', { name: 'Switch to dark mode' }).click();
+  if (info.project.name === 'phone') { await page.locator('.topbar [aria-label="More"]').click(); await page.locator('.tb-menu').getByText('Dark mode').click(); }
+  else await page.getByRole('button', { name: 'Switch to dark mode' }).click();
   await expect.poll(mode).toBe('dark');
   await page.reload();
   await page.waitForFunction(() => document.querySelector('.main .page'));

@@ -5,7 +5,7 @@ const { openApp } = require('./helpers');
 test('jump to a holding and to add transaction', async ({ page }, info) => {
   const errors = await openApp(page);
   if (info.project.name === 'desktop') await page.keyboard.press('Control+k');
-  else await page.getByRole('button', { name: 'Search' }).click();
+  else { await page.locator('.topbar [aria-label="More"]').click(); await page.locator('.tb-menu').getByText('Search').click(); } // on a phone, Search is in ⋯
   await expect(page.locator('#pal-q')).toBeFocused();
   await page.keyboard.type('forecast');
   await page.keyboard.press('Enter');

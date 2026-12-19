@@ -42,10 +42,8 @@ test('overview (4 Dec 2026): bank total beside net worth, tiles, recent, news fr
   await expect(page.locator('.ov-tile')).toHaveCount(4);
   await expect(page.locator('.ov-t-goal')).toContainText('Summer trip');
   await expect(page.locator('.ov-recent .ov-r-row')).not.toHaveCount(0);
-  const news = page.locator('.ov2-side .nw, .ov2-phone-only.nw').filter({ visible: true });
-  await expect(news).toContainText('Demo markets headline');
-  await expect(news).toContainText('Demo crypto headline');
-  await expect(news.locator('a').first()).toHaveAttribute('target', '_blank');
+  // News left Home at the user's request (19 Dec 2026): still on Watchlist and Crypto.
+  await expect(page.locator('.page .nw')).toHaveCount(0);
   // A tile opens its page.
   await page.locator('.ov-t-month').click();
   expect(await page.evaluate(() => ui.page)).toBe('budget');
