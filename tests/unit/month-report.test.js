@@ -49,8 +49,18 @@ test('the close, new names, a pipe in a name, and every transaction as CSV', () 
   assert.match(md, /\| 2026-11 \| 2000\.00 \| 327\.50 \| 1672\.50 \| 83\.6% \| 500\.00 \| 12345\.67 \| 5 \|/);
   const csv = md.split('```csv\n')[1].split('\n```')[0].split('\n');
   assert.strictEqual(csv.length, 10);
-  assert.ok(csv.includes('2026-11-08,expense,Subscriptions,,"Demo Stream, Inc",15.50,15.50,EUR,Demo Bank,,,,1,0'));
-  assert.ok(csv.includes('2026-11-22,expense,Eating out,,Demo | Cafe,12.00,11.20,CHF,Demo Bank,,,,0,0'));
+  assert.ok(csv.includes('2026-11-08,expense,Subscriptions,,"Demo Stream, Inc",15.50,15.50,EUR,Demo Bank,,,,1,0,2026-11'));
+  assert.ok(csv.includes('2026-11-22,expense,Eating out,,Demo | Cafe,12.00,11.20,CHF,Demo Bank,,,,0,0,2026-11'));
+});
+
+test('an early salary counts for the month it was planned for', () => {
+  const R = input();
+  // November's pay came on 28 Oct: October has two days of pay on the calendar, but one each month.
+  R.txs = R.txs.filter(t => t.date !== '2026-11-01').concat([tx('2026-10-28', 'income', 2000, 'Demo Pay', 'Salary', { recurring: true, ym: '2026-11' })]);
+  const md = monthReportMd(R);
+  assert.match(md, /\| Income \| 2000\.00 \| 2000\.00 \|/);
+  assert.match(md, /yes, came early \(on 2026-10-28\)/);
+  assert.ok(md.includes('2026-10-28,income,Salary,,Demo Pay,2000.00,2000.00,EUR,Demo Bank,,,,1,0,2026-11'));
 });
 
 test('a month not closed says so, and nothing breaks without data', () => {

@@ -1373,6 +1373,7 @@ async function save(opts) {
   if (!auto) data.updatedAt = new Date().toISOString();
   if (typeof balancesBeforeSave === 'function' && balancesBeforeSave(opts) === false) return;
   mirrorLinkedBrokerCash();
+  recurringTidyAhead();
   if (typeof ipFollowPockets === 'function') ipFollowPockets(); // a finished pocket leaves the Income plan
   recordHistorySnapshot();
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
@@ -2286,8 +2287,11 @@ function allPriceableHoldings() {
 }
 
 /* 'YYYY-MM' of a transaction (read from the text, no date maths: this runs for every transaction
-   of every month drawn). */
+   of every month drawn). A recurring payment that came a few days early counts for the month it
+   was planned for (t.forMonth, 22 Dec 2026, the user's choice): its balance still moves on its day. */
+const TX_YM_RE = /^\d{4}-\d{2}$/;
 function txMonthKey(t) {
+  if (t.forMonth && TX_YM_RE.test(t.forMonth)) return t.forMonth;
   const s = String(t.date || '');
   if (s.length >= 7 && s[4] === '-') return s.slice(0, 7);
   const d = ymdToDate(s);
@@ -2295,6 +2299,11 @@ function txMonthKey(t) {
 }
 /* During one redraw only (render() sets it, then clears it): every month's transactions, sorted
    into months once, so a page that draws many months doesn't read every transaction each time. */
+/* The date a transaction counts on in Budget's totals: its own, or the 1st of the month it was planned for. */
+function txBudgetDate(t) {
+  const d = String(t.date || ''), k = t.forMonth;
+  return k && TX_YM_RE.test(k) && k !== d.slice(0, 7) ? k + '-01' : d;
+}
 let monthTxIndex = null;
 function monthTransactions(monthDate) {
   const key = monthDate.getFullYear() + '-' + String(monthDate.getMonth() + 1).padStart(2, '0');
@@ -4372,25 +4381,73 @@ function recurringEntryFits(entry) {
 function recurringOccurrences(seriesId) {
   return data.budgetTransactions.filter(t => t.recurringId === seriesId).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
 }
+/* An early payment (22 Dec 2026, "si je reçois un virement en avance… que tout s'adapte"): a
+   monthly item dated in the RECUR_EARLY_DAYS before next month's date, when this month already has
+   its own and next month has none yet, is next month's. It then counts in that month's totals,
+   that month isn't "To confirm" any more, the Forecast and payday move on to the one after. Its
+   balance still moves on the day it came. Returns 'YYYY-MM' or ''. */
+const RECUR_EARLY_DAYS = 10;
+function txForMonthFits(forMonth, date) {
+  const m = ymOf(date);
+  return TX_YM_RE.test(forMonth || '') && (forMonth === m || forMonth === nextYm(m));
+}
+function recurringEarlyMonth(record, st, id) {
+  if (!st || st.every || !record || !/^\d{4}-\d{2}-\d{2}$/.test(record.date || '')) return '';
+  const m = ymOf(record.date), n = nextYm(m), due = recurringDueDate(n, st.day);
+  const gap = Math.round((ymdToDate(due) - ymdToDate(record.date)) / 864e5);
+  if (gap < 1 || gap > RECUR_EARLY_DAYS) return '';
+  const others = data.budgetTransactions.filter(t => t.id !== record.id && t.recurringId === id);
+  if (!others.some(t => txMonthKey(t) === m)) return '';
+  if (others.some(t => txMonthKey(t) === n && !t.auto)) return '';
+  return n;
+}
+/* A series ahead of this month (an early payment) goes back when that payment is deleted or put
+   back in its own month, so next month is expected again (Forecast, To confirm, payday). */
+function recurringTidyAhead() {
+  const cur = todayYmd().slice(0, 7), ahead = Object.keys(data.recurring || {}).filter(id => data.recurring[id] && data.recurring[id].lastMonth > cur);
+  if (!ahead.length) return;
+  const top = {};
+  data.budgetTransactions.forEach(t => { if (t.recurringId && ahead.includes(t.recurringId)) { const k = txMonthKey(t); if (!top[t.recurringId] || k > top[t.recurringId]) top[t.recurringId] = k; } });
+  ahead.forEach(id => { const st = data.recurring[id], m = top[id] || ''; if (st.lastMonth > m) st.lastMonth = m > cur ? m : cur; });
+}
+/* The expense form: says which month an early payment counts for, and lets you pick the other one. */
+function txEarlyNoteHtml(p) {
+  if (!p || p.nature !== 'Fixed' || !p.date) return '';
+  const id = p.recurringId || recurringSeriesKey(p), st = data.recurring && data.recurring[id];
+  const cand = recurringEarlyMonth(p, st, id);
+  const picked = p.forMonth && txForMonthFits(p.forMonth, p.date) ? p.forMonth : '';
+  const own = ymOf(p.date), counts = picked || cand;
+  if (!cand && (!picked || picked === own)) return '';
+  const mName = ym => ymdToDate(ym + '-01').toLocaleDateString('en-GB', { month: 'long' });
+  return counts && counts !== own
+    ? `<div class="mcl-formnote tx-early" id="tx-early">${ic('calendar', 13)} <span>Came early: it counts for <b>${escHtml(mName(counts))}</b>, the month it was planned for. Your balance moves on ${escHtml(shortDay(p.date))}. <button type="button" class="link-btn" onclick="updateTxField('forMonth','${own}')">Count it in ${escHtml(mName(own))}</button></span></div>`
+    : `<div class="mcl-formnote tx-early" id="tx-early">${ic('calendar', 13)} <span>Counts for ${escHtml(mName(own))}. <button type="button" class="link-btn" onclick="updateTxField('forMonth','${cand}')">It's ${escHtml(mName(cand))}'s, early</button></span></div>`;
+}
 /* Puts a just-saved (or imported) Fixed transaction into its series, replacing the automatic
    entry of the same month if there is one. Call after the record is in data.budgetTransactions.
    The series keeps its day (bank dates shift around weekends) unless opts.setDay — editing the
    newest entry by hand, which is how you move it to another day. */
 function attachToRecurringSeries(record, opts) {
   if (!record) return;
-  if (record.nature !== 'Fixed') { delete record.recurringId; delete record.auto; return; }
+  if (record.nature !== 'Fixed') { delete record.recurringId; delete record.auto; delete record.forMonth; return; }
   if (!data.recurring) data.recurring = {};
   const id = record.recurringId || recurringSeriesKey(record);
   record.recurringId = id;
   delete record.auto;
-  const month = ymOf(record.date);
-  const st = data.recurring[id] || (data.recurring[id] = { day: +record.date.slice(8, 10) || 1, lastMonth: month, stopped: false });
+  const st = data.recurring[id] || (data.recurring[id] = { day: +record.date.slice(8, 10) || 1, lastMonth: ymOf(record.date), stopped: false });
+  // Came a few days before next month's date, this month already paid: it's next month's, early.
+  // A month you picked in the form stays while it fits the date (its own month or the next).
+  if (record.forMonth && !txForMonthFits(record.forMonth, record.date)) delete record.forMonth;
+  let early = '';
+  if (!record.forMonth) { early = recurringEarlyMonth(record, st, id); if (early) record.forMonth = early; }
+  if (record.forMonth && st.every) { delete record.forMonth; early = ''; } // monthly series only
+  const month = txMonthKey(record);
   data.budgetTransactions
-    .filter(t => t.id !== record.id && t.recurringId === id && t.auto && recurSameSlot(st, t.date, record.date))
+    .filter(t => t.id !== record.id && t.recurringId === id && t.auto && (recurIsShort(st) ? recurSameSlot(st, t.date, record.date) : txMonthKey(t) === month))
     .forEach(t => { applyTxToAccountBalance(t, -1); data.budgetTransactions = data.budgetTransactions.filter(x => x !== t); });
   const occ = recurringOccurrences(id), newest = occ[occ.length - 1];
   if (opts && opts.every) recurSet(st, opts.every, opts.days, newest.date > record.date ? newest.date : record.date);
-  if (opts && opts.setDay && newest === record) {
+  if (opts && opts.setDay && newest === record && !record.forMonth) {
     st.day = +record.date.slice(8, 10) || st.day;
     if (st.every === 'week' || st.every === '2weeks') st.from = record.date;
   }
@@ -4401,6 +4458,7 @@ function attachToRecurringSeries(record, opts) {
     if (opts.until) { st.until = opts.until; if (opts.times) st.times = opts.times; else delete st.times; } else { delete st.until; delete st.times; }
   }
   st.stopped = false;
+  return { early };
 }
 /* Adds every entry that has come due since the last one, up to today. Returns how many. */
 function runRecurring() {
@@ -4433,7 +4491,7 @@ function runRecurring() {
       if (date > today) break; // not yet — it appears on its day
       if (st.until && date > st.until) break; // it has ended
       st.lastMonth = ym;
-      if (data.budgetTransactions.some(t => t.recurringId === id && ymOf(t.date) === ym)) continue; // already logged by hand
+      if (data.budgetTransactions.some(t => t.recurringId === id && txMonthKey(t) === ym)) continue; // already logged by hand (or early)
       const entry = recurringEntry(id, model, ym, st.day);
       if (!recurringEntryFits(entry)) continue; // not enough in the pocket: shows as missed
       data.budgetTransactions.push(entry);
@@ -4549,16 +4607,16 @@ function recurringMonthState(x, ym) {
   const st = x.st;
   if (recurIsShort(st)) return recurringShortState(x, ym);
   const due = recurringDueDate(ym, st.day), occ = recurringOccurrences(x.id);
-  if (!occ.length || ym < ymOf(occ[0].date)) return null;
+  if (!occ.length || ym < occ.map(txMonthKey).sort()[0]) return null;
   if (st.until && due > st.until) return null; // after its end
   if (st.every && !recurDates(st, `${ym}-01`, recurMonthEnd(ym)).length) return null;
   if ((st.missed || []).includes(ym)) return { state: 'missed', due, ym };
-  const here = occ.filter(t => ymOf(t.date) === ym);
+  const here = occ.filter(t => txMonthKey(t) === ym);
   if (!here.length && balancesFromTx() && due <= todayYmd()) return due >= recurringDueCutoff() ? { state: 'expected', due, ym } : { state: 'missed', due, ym };
   if (!here.length) return due > todayYmd() || ym > st.lastMonth ? { state: 'upcoming', due, ym } : { state: 'missed', due, ym };
   const t = here[here.length - 1];
   if (t.auto && !t.confirmed) return { state: 'expected', due, ym, t };
-  const prev = occ.filter(o => ymOf(o.date) < ym).pop();
+  const prev = occ.filter(o => txMonthKey(o) < ym).pop();
   const ref = prev ? txEUR(prev) : 0, amt = txEUR(t);
   if (ref > 0 && Math.abs(amt - ref) > ref * RECURRING_TOLERANCE) return { state: 'different', due, ym, t, ref };
   return { state: 'paid', due, ym, t };
@@ -4594,7 +4652,7 @@ function recurringConfirm(txId) {
 /* The automatic entry goes (its money back where it was); the month stays marked missed. */
 function recurringMarkMissed(id, ym) {
   const st = data.recurring && data.recurring[id]; if (!st) return;
-  data.budgetTransactions.filter(t => t.recurringId === id && t.auto && ymOf(t.date) === ym).forEach(t => {
+  data.budgetTransactions.filter(t => t.recurringId === id && t.auto && txMonthKey(t) === ym).forEach(t => {
     applyTxToAccountBalance(t, -1);
     data.budgetTransactions = data.budgetTransactions.filter(x => x !== t);
   });
@@ -4606,7 +4664,7 @@ function recurringUnmiss(id, ym) {
   const st = data.recurring && data.recurring[id]; if (!st) return;
   st.missed = (st.missed || []).filter(m => m !== ym);
   const model = recurringModel(id);
-  if (model && recurringDueDate(ym, st.day) <= todayYmd() && !data.budgetTransactions.some(t => t.recurringId === id && ymOf(t.date) === ym)) {
+  if (model && recurringDueDate(ym, st.day) <= todayYmd() && !data.budgetTransactions.some(t => t.recurringId === id && txMonthKey(t) === ym)) {
     const entry = Object.assign(recurringEntry(id, model, ym, st.day), { confirmed: true });
     if (!recurringEntryFits(entry)) { alert('There isn\'t enough in the place it comes from for this transfer.'); return; }
     data.budgetTransactions.push(entry);
@@ -5234,6 +5292,7 @@ window.__modalRenderers.tx = function (p) {
         <label class="tx-chip ${other ? 'on' : ''} tx-date-chip">${other ? escHtml(ymdToDate(p.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })) : 'Other day'}<input type="date" value="${escHtml(p.date || '')}" onchange="updateTxField('date',this.value)"></label>
       </div>
       ${typeof txLockNoteHtml === 'function' ? txLockNoteHtml(p) : ''}
+      ${txEarlyNoteHtml(p)}
       ${isTransfer ? '' : `
       ${data.accounts.length ? `<div class="tx-label">Account <span style="opacity:.5;font-weight:500;">(its balance follows)</span>${p.accountId ? '' : ' <span class="tx-need">pick one</span>'}</div>
       <div class="tx-chips">
@@ -5547,7 +5606,7 @@ function saveTxForm() {
   if (p.recurringId) record.recurringId = p.recurringId;
   if (!isTransfer && p.pocketId) record.pocketId = p.pocketId;
   // Links and marks the form doesn't show are kept when you edit (an income's split, its invoice…).
-  ['invoiceId', 'split', 'confirmed', 'oneOff', 'receipts', 'warrantyUntil', 'warrantyNoted', 'tripId'].forEach(k => { if (p[k] != null && p[k] !== '') record[k] = p[k]; });
+  ['invoiceId', 'split', 'confirmed', 'oneOff', 'receipts', 'warrantyUntil', 'warrantyNoted', 'tripId', 'forMonth'].forEach(k => { if (p[k] != null && p[k] !== '') record[k] = p[k]; });
   if (p.fxDay && p.fxDay.ccy === record.currency && p.fxDay.date === record.date) record.fxDay = p.fxDay; // its day's rate, while day and currency stay
   // "Count as investing": this transaction only, never others (the user's rule, 18 Nov 2026).
   if ((isTransfer || p.type === 'expense') && (p._invest != null ? p._invest : p.invest)) record.invest = true;
@@ -5588,13 +5647,14 @@ function saveTxForm() {
   if (prior && !isTransfer && !prior.accountId) linkTxAccount(record, record.accountId);
   else applyTxToAccountBalance(record, 1);
   if (record.logo && record.comment) shareTxLogoByName(record.comment, record.logo);
-  attachToRecurringSeries(record, { setDay: !!prior && prior.nature === 'Fixed', every: p.every, days: p.every === 'twice' ? txRepeatSeries(p).days : undefined,
+  const series = attachToRecurringSeries(record, { setDay: !!prior && prior.nature === 'Fixed', every: p.every, days: p.every === 'twice' ? txRepeatSeries(p).days : undefined,
     until: txRepeatUntil(p), times: (p.endMode === 'times' && txRepeatUntil(p)) ? Math.floor(+p.times) : 0 });
   runRecurring();
   save(); closeModal();
   if (typeof p._then === 'function') { if (data.budgetTransactions.some(t => t.id === record.id)) p._then([record.id], record); return; } // the page that filled it in finishes its part (unless the save was refused)
   if (window.__quietBatch) return;
-  if (typeof fxSuccess === 'function') fxSuccess(p.type === 'transfer' ? 'Transfer saved' : 'Transaction saved');
+  const earlyName = series && series.early ? ymdToDate(series.early + '-01').toLocaleDateString('en-GB', { month: 'long' }) : '';
+  if (typeof fxSuccess === 'function') fxSuccess(earlyName ? `Came early: counted for ${earlyName}` : p.type === 'transfer' ? 'Transfer saved' : 'Transaction saved');
   // A new salary / freelance income: offer to split it (Budget → Income plan).
   if (!prior && typeof incomePlanOffer === 'function') incomePlanOffer(record);
   budgetCheckAfterSave(record, prior && prior.type === 'expense' && prior.categoryId === record.categoryId && ymOf(prior.date) === ymOf(record.date) ? txEUR(record) - txEUR(prior) : txEUR(record));

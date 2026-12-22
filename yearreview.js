@@ -48,7 +48,7 @@ if (typeof module !== 'undefined' && module.exports) {
     return (data.budgetTransactions || []).filter(t => t.date && t.date <= todayYmd()).map(t => {
       const eur = txEUR(t);
       const c = t.type !== 'transfer' ? categoryById(t.type, t.categoryId) : null;
-      return { date: t.date, type: t.type, eur, cat: c ? c.name : '', name: t.comment || '',
+      return { date: typeof txBudgetDate === 'function' ? txBudgetDate(t) : t.date, type: t.type, eur, cat: c ? c.name : '', name: t.comment || '',
         invest: txInvestSign(t) * eur };
     });
   };

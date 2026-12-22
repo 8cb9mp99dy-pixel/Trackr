@@ -23,6 +23,7 @@ function monthReportMd(R) {
     ? [`| ${head.map(cell).join(' | ')} |`, `|${head.map(() => '---').join('|')}|`].concat(rows.map(r => `| ${r.map(cell).join(' | ')} |`)).join('\n')
     : '_Nothing._');
   const csvCell = v => { const s = String(v == null ? '' : v); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const tYm = t => t.ym || t.date.slice(0, 7); // an early payment counts for the month it was planned for
   const chg = (now, before) => (before > 0.005 ? p1((now - before) / before * 100) : now > 0.005 ? 'new' : '');
 
   const ym = R.ym, prev = ymAddL(ym, -1), txs = (R.txs || []).filter(t => t.date).slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
@@ -31,7 +32,7 @@ function monthReportMd(R) {
   const by = {}, cat = {}, catIn = {};
   const M = m => (by[m] = by[m] || { inc: 0, out: 0, inv: 0, n: 0 });
   txs.forEach(t => {
-    const m = t.date.slice(0, 7), o = M(m), eur = +t.eur || 0;
+    const m = tYm(t), o = M(m), eur = +t.eur || 0;
     o.n++;
     if (t.type === 'income') { o.inc += eur; const c = t.cat || 'No category'; (catIn[c] = catIn[c] || {})[m] = (catIn[c][m] || 0) + eur; }
     if (t.type === 'expense') { o.out += eur; const c = t.cat || 'No category'; (cat[c] = cat[c] || {})[m] = (cat[c][m] || 0) + eur; }
@@ -104,7 +105,7 @@ function monthReportMd(R) {
   txs.forEach(t => {
     if (t.type !== 'expense') return;
     const k = t.key || String(t.name || '').toLowerCase().trim(); if (!k) return;
-    const m = t.date.slice(0, 7);
+    const m = tYm(t);
     if (m < ym) seenBefore.add(k);
     const s = shops[k] = shops[k] || { names: {}, now: 0, nNow: 0, y: 0, nY: 0, cat: t.cat || '' };
     s.names[t.name] = (s.names[t.name] || 0) + 1;
@@ -120,7 +121,7 @@ function monthReportMd(R) {
   const fresh = shopList.filter(s => s.nNow && !seenBefore.has(s.k)).sort((a, b) => b.now - a.now);
   L.push(`## New names in ${R.label} (never seen before)`, '');
   L.push(table(['Name', 'Category', 'Spent', 'Times'], fresh.map(s => [s.name, s.cat, n2(s.now), s.nNow])), '');
-  const monthTx = txs.filter(t => t.date.slice(0, 7) === ym);
+  const monthTx = txs.filter(t => tYm(t) === ym);
   L.push(`## The 10 biggest expenses of ${R.label}`, '');
   L.push(table(['Date', 'Name', 'Category', 'EUR'], monthTx.filter(t => t.type === 'expense').sort((a, b) => b.eur - a.eur).slice(0, 10).map(t => [t.date, t.name, [t.cat, t.sub].filter(Boolean).join(' › '), n2(t.eur)])), '');
 
@@ -139,13 +140,13 @@ function monthReportMd(R) {
   L.push(`## Every transaction of ${R.label}`, '');
   L.push(table(['Date', 'Type', 'Category', 'Name', 'EUR', 'Paid', 'Account / from → to', 'Recurring', 'Invested'],
     monthTx.map(t => [t.date, t.type, [t.cat, t.sub].filter(Boolean).join(' › '), t.name, n2(t.eur), t.ccy && t.ccy !== 'EUR' ? `${n2(t.amount)} ${t.ccy}` : '',
-      t.type === 'transfer' ? `${t.from} → ${t.to}` : [t.account, t.pocket].filter(Boolean).join(' · '), t.recurring ? 'yes' : '', t.invest ? 'yes' : ''])), '');
+      t.type === 'transfer' ? `${t.from} → ${t.to}` : [t.account, t.pocket].filter(Boolean).join(' · '), t.recurring ? (tYm(t) !== t.date.slice(0, 7) ? `yes, came early (on ${t.date})` : 'yes') : '', t.invest ? 'yes' : ''])), '');
 
   L.push('## All transactions (CSV)', '');
-  L.push('Every transaction Trackr holds, oldest first. Columns: date, type (income / expense / transfer), category, sub_category, name, amount_eur, amount, currency, account, pocket, from, to, recurring (1 = yes), invested (1, or -1 for money taken back out of investing).', '');
+  L.push('Every transaction Trackr holds, oldest first. Columns: date, type (income / expense / transfer), category, sub_category, name, amount_eur, amount, currency, account, pocket, from, to, recurring (1 = yes), invested (1, or -1 for money taken back out of investing), budget_month (the month it counts for: a recurring payment that came a few days early counts for the month it was planned for).', '');
   L.push('```csv');
-  L.push('date,type,category,sub_category,name,amount_eur,amount,currency,account,pocket,from,to,recurring,invested');
-  txs.forEach(t => L.push([t.date, t.type, t.cat, t.sub, t.name, n2(t.eur), n2(t.amount), t.ccy, t.account, t.pocket, t.from, t.to, t.recurring ? 1 : 0, t.invest || 0].map(csvCell).join(',')));
+  L.push('date,type,category,sub_category,name,amount_eur,amount,currency,account,pocket,from,to,recurring,invested,budget_month');
+  txs.forEach(t => L.push([t.date, t.type, t.cat, t.sub, t.name, n2(t.eur), n2(t.amount), t.ccy, t.account, t.pocket, t.from, t.to, t.recurring ? 1 : 0, t.invest || 0, tYm(t)].map(csvCell).join(',')));
   L.push('```', '');
   L.push('_Private: this file holds the person\'s financial data. Only share it with tools they trust._', '');
   return L.join('\n');
@@ -168,7 +169,7 @@ if (typeof module !== 'undefined' && module.exports) {
         const c = t.type !== 'transfer' ? categoryById(t.type, t.categoryId) : null;
         const s = c && t.subCategoryId ? (c.subcategories || []).find(x => x.id === t.subCategoryId) : null;
         return {
-          date: String(t.date).slice(0, 10), type: t.type, cat: c ? c.name : '', sub: s ? s.name : '', name: String(t.comment || ''), key: txNameKey(t.comment),
+          date: String(t.date).slice(0, 10), ym: typeof txMonthKey === 'function' ? txMonthKey(t) : String(t.date).slice(0, 7), type: t.type, cat: c ? c.name : '', sub: s ? s.name : '', name: String(t.comment || ''), key: txNameKey(t.comment),
           eur: txEUR(t), amount: +t.amount || 0, ccy: t.currency || 'EUR',
           account: t.accountId ? (accountById(t.accountId) || {}).name || '' : '', pocket: (safe(() => txPocket(t), null) || {}).name || '',
           from: placeLabel(t.from), to: placeLabel(t.to), recurring: !!(t.recurringId || t.nature === 'Fixed'), invest: txInvestSign(t),

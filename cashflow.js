@@ -17,7 +17,8 @@
 /* ---- 1. Cashflow ---- */
 function cashflowTxs() {
   const r = budgetTotalsRange(), today = todayYmd(), acc = ui.cfAccount || '';
-  return data.budgetTransactions.filter(t => t.date >= r.from && t.date <= r.to && !(t.nature === 'Fixed' && t.date > today)
+  // An early payment counts in the month it was planned for (txBudgetDate), like the Budget page.
+  return data.budgetTransactions.filter(t => txBudgetDate(t) >= r.from && txBudgetDate(t) <= r.to && !(t.nature === 'Fixed' && t.date > today)
     && (!acc || t.accountId === acc || t.from === 'acc:' + acc || t.to === 'acc:' + acc));
 }
 function cashflowModel() {

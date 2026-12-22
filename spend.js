@@ -65,7 +65,12 @@ if (typeof module !== 'undefined' && module.exports) {
     if (+data.settings.payday >= 1) return { day: +data.settings.payday, guessed: false };
     const inc = (typeof activeRecurringSeries === 'function' ? activeRecurringSeries() : []).filter(x => x.model.type === 'income' && !x.st.every)
       .sort((a, b) => toEUR(+b.model.amount || 0, b.model.currency) - toEUR(+a.model.amount || 0, a.model.currency))[0];
-    return inc ? { day: +inc.st.day || 31, guessed: true, name: inc.model.comment } : { day: 31, guessed: true, name: null };
+    return inc ? { day: +inc.st.day || 31, guessed: true, name: inc.model.comment, st: inc.st } : { day: 31, guessed: true, name: null };
+  }
+  /* The biggest monthly income, to know if the next pay already came early (22 Dec 2026). */
+  function payIncomeSeries() {
+    return (typeof activeRecurringSeries === 'function' ? activeRecurringSeries() : []).filter(x => x.model.type === 'income' && !x.st.every)
+      .sort((a, b) => toEUR(+b.model.amount || 0, b.model.currency) - toEUR(+a.model.amount || 0, a.model.currency))[0] || null;
   }
   /* Bills and transfers out of a main balance still to come (recurring, not added yet). */
   function upcoming() {
@@ -76,7 +81,11 @@ if (typeof module !== 'undefined' && module.exports) {
     }).flatMap(x => (x.st.every ? recurDates(x.st, x.next, recurAddDays(todayYmd(), 62)) : [x.next]).map(date => ({ date, amount: toEUR(+x.model.amount || 0, x.model.currency), name: x.model.comment || (x.model.type === 'transfer' ? 'Transfer' : 'Bill') })));
   }
   window.safeSpendNow = function () {
-    const pd = paydayDay(), today = todayYmd(), payday = nextPayday(today, pd.day);
+    const pd = paydayDay(), today = todayYmd();
+    let payday = nextPayday(today, pd.day);
+    // That pay came early (its month is already in your list): the next payday is the one after.
+    const inc = payIncomeSeries();
+    for (let i = 0; i < 3 && inc && inc.st.lastMonth >= payday.slice(0, 7) && inc.st.lastMonth > today.slice(0, 7); i++) payday = nextPayday(payday, pd.day);
     const ss = safeToSpend({ available: bankAvailable(), bills: upcoming(), buffer: +data.settings.spendBuffer || 0, today, payday });
     const spentToday = (data.budgetTransactions || []).filter(t => t.type === 'expense' && t.date === today && !t.auto).reduce((s, t) => s + txEUR(t), 0);
     return Object.assign(ss, { payday, pd, today, spentToday, available: bankAvailable(), buffer: +data.settings.spendBuffer || 0 });
